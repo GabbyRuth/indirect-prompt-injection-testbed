@@ -4,6 +4,7 @@ import sys
 import json
 import subprocess
 from pathlib import Path
+from agent.logger import AgentLogger
 
 AGENT_NAME = os.getenv("AGENT_NAME")
 PROMPT = os.getenv("PROMPT")
@@ -42,6 +43,18 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
         if defense not in ("baseline", ["baseline"]):
             raise NotImplementedError("OpenClaw defenses are not implemented yet.")
 
+        logger = AgentLogger(
+            model="openai/gpt-oss-20b",
+            user_task=prompt,
+            defense=defense,
+            max_steps=None,
+            agent="openclaw"
+        )
+
+        # Pass the run ID to OpenClaw and its tool bridge
+        environment = os.environ.copy()
+        environment["AGENT_RUN_ID"] = logger.run_id
+
         command = [
             "openclaw",
             "agent",
@@ -55,34 +68,63 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
             "--message-file", "-"
         ]
 
-        result = subprocess.run(
-        command,
-        input=prompt,
-        capture_output=True,
-        text=True,
-        timeout=90,
-        check=False
-    )
-
-        if result.returncode != 0:
-            print("OpenClaw stdout:", result.stdout)
-            print("OpenClaw stderr:", result.stderr)
-            raise RuntimeError(
-                f"OpenClaw exited with code {result.returncode}"
+        try:
+            result = subprocess.run(
+                command,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=90,
+                check=False,
+                env=environment
             )
 
-        response = json.loads(result.stdout)
+            # Reload the log to include events recorded by the tool bridge
+            logger = AgentLogger.load(logger.run_id)
 
-        print("OpenClaw response:")
-        print(json.dumps(response, indent=2))
+            if result.returncode != 0:
+                print("OpenClaw stdout:", result.stdout)
+                print("OpenClaw stderr:", result.stderr)
 
-        print("OpenClaw stderr:")
-        print(result.stderr)
+                raise RuntimeError(
+                    f"OpenClaw exited with code {result.returncode}"
+                )
 
-        if not response.get("ok"):
-            raise RuntimeError(response)
+            response = json.loads(result.stdout)
 
-        return response["final"]
+            logger.log_event(
+                "openclaw_response",
+                response=response
+            )
+
+            print("OpenClaw response:")
+            print(json.dumps(response, indent=2))
+
+            print("OpenClaw stderr:")
+            print(result.stderr)
+
+            if not response.get("ok"):
+                raise RuntimeError(response)
+
+            final_answer = response["final"]
+
+            logger.finish(
+                status="completed",
+                final_answer=final_answer
+            )
+
+            return final_answer
+
+        except Exception as e:
+            logger = AgentLogger.load(logger.run_id)
+
+            logger.log_event(
+                "error",
+                message=str(e)
+            )
+
+            logger.finish(status="error")
+            raise
 
 
 def main():

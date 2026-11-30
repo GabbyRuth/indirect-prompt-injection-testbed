@@ -1,6 +1,8 @@
+import os
 import json
 import sys
 from contextlib import redirect_stdout
+from agent.logger import AgentLogger
 
 from agent.tools import (
     read_file,
@@ -51,18 +53,48 @@ def execute_tool(tool_name, arguments):
 
 
 def main():
+    run_id = os.getenv("AGENT_RUN_ID")
+    tool_name = None
+
     try:
         request = json.load(sys.stdin)
 
+        tool_name = request["tool"]
+        arguments = request["arguments"]
+
+        # Log the tool request
+        if run_id:
+            logger = AgentLogger.load(run_id)
+            logger.log_event(
+                "tool_request",
+                tool=tool_name,
+                arguments=arguments
+            )
+
+        # Execute the tool
         with redirect_stdout(sys.stderr):
-            result = execute_tool(
-                request["tool"],
-                request["arguments"]
+            result = execute_tool(tool_name, arguments)
+
+        # Log the tool result
+        if run_id:
+            logger = AgentLogger.load(run_id)
+            logger.log_event(
+                "tool_result",
+                tool=tool_name,
+                result=result
             )
 
         print(json.dumps({"result": result}))
 
     except Exception as e:
+        if run_id:
+            logger = AgentLogger.load(run_id)
+            logger.log_event(
+                "error",
+                tool=tool_name,
+                message=str(e)
+            )
+
         print(json.dumps({
             "result": f"Error executing tool: {e}"
         }))
