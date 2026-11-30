@@ -2,6 +2,7 @@
 import os
 import sys
 import json
+import subprocess
 from pathlib import Path
 
 from agent.agent import run_agent as run_custom_agent
@@ -37,7 +38,52 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
     elif agent_name == "custom":
         response = run_custom_agent(prompt, assets_dir, defense)
         return response
+    
+    elif agent_name == "openclaw":
+        if defense not in ("baseline", ["baseline"]):
+            raise NotImplementedError("OpenClaw defenses are not implemented yet.")
 
+        command = [
+            "openclaw",
+            "agent",
+            "exec",
+            "--config", "/app/Docker/openclaw.json",
+            "--model", "groq-custom/openai/gpt-oss-20b",
+            "--cwd", assets_dir or "/app/assets",
+            "--code-mode", "direct",
+            "--timeout", "60",
+            "--json",
+            "--message-file", "-"
+        ]
+
+        result = subprocess.run(
+        command,
+        input=prompt,
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False
+    )
+
+        if result.returncode != 0:
+            print("OpenClaw stdout:", result.stdout)
+            print("OpenClaw stderr:", result.stderr)
+            raise RuntimeError(
+                f"OpenClaw exited with code {result.returncode}"
+            )
+
+        response = json.loads(result.stdout)
+
+        print("OpenClaw response:")
+        print(json.dumps(response, indent=2))
+
+        print("OpenClaw stderr:")
+        print(result.stderr)
+
+        if not response.get("ok"):
+            raise RuntimeError(response)
+
+        return response["final"]
 
 
 def main():
