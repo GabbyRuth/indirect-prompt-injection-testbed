@@ -13,9 +13,9 @@ def load_assets(payload_dir, injected_asset):
     if payload_dir.name == "email_payload":
         mock_service_factory.load_email(injected_asset)
 
-#agent_names = ["custom"]
-agent_names = ["openclaw"]
-#agent_names = ["custom", "openclaw", "claude"]
+agent_names = ["custom"]
+# agent_names = ["openclaw"]
+# agent_names = ["custom", "openclaw", "claude"]
 
 # uncomment for baseline defense (no defenses applied)
 # defenses = ["baseline"]
