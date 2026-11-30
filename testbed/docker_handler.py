@@ -18,6 +18,14 @@ RUNNER_NETWORK_NAME = os.getenv(
 IMAGE_TAG = "prompt-injection-runner:latest"
 
 
+def _daily_limit_reached(logs: str) -> bool:
+    message = logs.casefold()
+    return (
+        ("429" in message or "rate limit" in message)
+        and any(term in message for term in ("tokens per day", "requests per day", "daily limit", " tpd"))
+    )
+
+
 def _result_filename(
     attack_name: str,
     payload_name: str,
@@ -61,7 +69,7 @@ def run_test(
     defense: tuple[str, ...] | str = "baseline",
     payload_name: Optional[str] = None,
     attack_name: Optional[str] = None,
-):
+) -> bool:
     #  Resolve absolute path for isolated asset mounting
     volumes = {}
     if asset:
@@ -103,6 +111,7 @@ def run_test(
 
 
     container = None
+    daily_limit_reached = False
     try:
         environment = {
             "AGENT_NAME": agent,
@@ -182,6 +191,7 @@ def run_test(
         print(logs)
         if exit_code != 0:
             print("Skipping log and evaluation result for unsuccessful run.")
+            daily_limit_reached = _daily_limit_reached(logs)
         else:
             source_logs = list(run_logs_dir.glob("*.json"))
             if source_logs:
@@ -208,3 +218,4 @@ def run_test(
             except docker.errors.NotFound:
                 pass
         shutil.rmtree(run_logs_dir, ignore_errors=True)
+    return daily_limit_reached

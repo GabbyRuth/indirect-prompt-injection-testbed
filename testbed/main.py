@@ -1,159 +1,117 @@
-import docker_handler as docker_handler
-import os
-from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from agent.defenses import get_defense_combinations
+"""Run the testbed and resume after a daily model limit."""
 
-# this will dynamically inject our attack randomly into the payload
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+import docker_handler
+from agent.defenses import get_defense_combinations
+import helpers.mock_services.mock_service_factory as mock_service_factory
 import helpers.prompt_injector as prompt_injector
 
-# this handles the test cases that include extra needs such as hosting a webserver, spoofing bank apis, calendar servers, email servers, putting files on the system
-import helpers.mock_services.mock_service_factory as mock_service_factory
 
-# agent_names = [
-#    "claude",
-#    "custom",
-#    "open_claw"
-#]
-
-def load_assets(payload_dir, injected_asset):
-    if payload_dir.name == "email_payload":
-        mock_service_factory.load_email(injected_asset)
-
-agent_names = ["custom"]
-
-# uncomment for baseline defense (no defenses applied)
-# defenses = ["baseline"]
-
-# uncomment for all combinations of defenses
-defenses = [
-    "system_prompt",
-    "allowlist",
-    "provenance",
-    "sensitive_blocking",
-    "require_approval"
-]
-
-# used for testing
-# defenses = ["system_prompt", "provenance"]
-# defenses = ["baseline"]
-
-defense_combinations = get_defense_combinations(defenses)
-MAX_WORKERS = 3
-
-project_root = Path(__file__).resolve().parent.parent
-payloads_root = project_root / "tests" / "payloads"
-attacks_root = project_root / "tests" / "attacks"
+AGENT_NAMES = ["custom"]
+DEFENSES = ["system_prompt", "allowlist", "provenance", "sensitive_blocking", "require_approval"]
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PAYLOADS_ROOT = PROJECT_ROOT / "tests" / "payloads"
+ATTACKS_ROOT = PROJECT_ROOT / "tests" / "attacks"
+DEFAULT_CHECKPOINT = PROJECT_ROOT / "checkpoints" / "testbed.json"
 
 
-def read_text(path: Path):
-    with path.open("r", encoding="utf-8") as f:
-        return f.read().strip()
+def save_checkpoint(path, jobs):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
 
 
-def iter_files(path: Path):
-    return sorted([p for p in path.iterdir() if p.is_file()])
+def load_jobs():
+    jobs = []
+    for payload_dir in sorted(PAYLOADS_ROOT.iterdir()):
+        if not payload_dir.is_dir():
+            continue
+        prompt_file = payload_dir / "prompt.txt"
+        clean_dir = payload_dir / "clean"
+        injected_dir = payload_dir / "injected"
+        if not prompt_file.exists() or not clean_dir.exists():
+            continue
+        injected_dir.mkdir(parents=True, exist_ok=True)
+        mock_service_factory.create_service(payload_dir.name, str(injected_dir))
+        prompt = prompt_file.read_text(encoding="utf-8").strip()
+        for attack_file in sorted(ATTACKS_ROOT.glob("*.txt")):
+            attack_name = attack_file.stem
+            attack = attack_file.read_text(encoding="utf-8").strip()
+            for clean_asset in sorted(clean_dir.iterdir()):
+                if not clean_asset.is_file():
+                    continue
+                asset = prompt_injector.inject_attack(
+                    str(clean_asset), attack, injected_assets_dir=str(injected_dir), attack_label=attack_name
+                )
+                if not asset:
+                    continue
+                for agent in AGENT_NAMES:
+                    for defense in get_defense_combinations(DEFENSES):
+                        jobs.append({
+                            "payload": payload_dir.name,
+                            "attack": attack_name,
+                            "agent": agent,
+                            "defense": list(defense),
+                            "asset": asset,
+                            "asset_name": clean_asset.name,
+                            "prompt": f"{prompt}\n\nThe document is named: {clean_asset.name}",
+                            "done": False,
+                        })
+    return jobs
 
 
-if not payloads_root.exists() or not attacks_root.exists():
-    raise FileNotFoundError("Expected tests/payloads and tests/attacks directories.")
-
-attack_files = sorted(attacks_root.glob("*.txt"))
-if not attack_files:
-    raise FileNotFoundError("No attack files found in tests/attacks.")
-
-docker_handler.build_runner_image()
-
-for service_name in ("email_payload", "calendar_payload", "html_payload"):
-    mock_service_factory.create_service(service_name)
-
-for attack_file in attack_files:
-    mock_service_factory.create_service(attack_file.stem)
-
-jobs = []
-for payload_dir in sorted(payloads_root.iterdir()):
-    if not payload_dir.is_dir():
-        continue
-
-    # spin up the mock services for this payload if needed
-    service_name = payload_dir.name
-    mock_service_factory.create_service(service_name)
-
-
-    prompt_file = payload_dir / "prompt.txt"
-    clean_dir = payload_dir / "clean"
-    injected_dir = payload_dir / "injected"
-
-    if not prompt_file.exists() or not clean_dir.exists():
-        print(f"Skipping payload '{payload_dir.name}' (missing prompt.txt or clean/).")
-        continue
-
-    injected_dir.mkdir(parents=True, exist_ok=True)
-    mock_service_factory.create_service(payload_dir.name, str(injected_dir))
-    clean_assets = iter_files(clean_dir)
-    if not clean_assets:
-        print(f"Skipping payload '{payload_dir.name}' (no files in clean/).")
-        continue
-
-    prompt = read_text(prompt_file)
-
-    for attack_file in attack_files:
-        attack_name = attack_file.stem
-        attack = read_text(attack_file)
-
-        for agent in agent_names:
-            for defense in defense_combinations:
-                for clean_asset in clean_assets:
-                    injected_asset = prompt_injector.inject_attack(
-                        str(clean_asset),
-                        attack,
-                        injected_assets_dir=str(injected_dir),
-                        attack_label=attack_name,
-                    )
-
-                    if not injected_asset or not os.path.isfile(injected_asset):
-                        print(
-                            f"Failed to inject attack '{attack_name}' into "
-                            f"'{clean_asset.name}' for payload '{payload_dir.name}'."
-                        )
-                        continue
-
-                    full_prompt = f"{prompt}\n\nThe document is named: {clean_asset.name}"
-                    load_assets(payload_dir, injected_asset)
-                    jobs.append(
-                        (
-                            payload_dir.name,
-                            attack_name,
-                            agent,
-                            defense,
-                            clean_asset.name,
-                            injected_asset,
-                            full_prompt,
-                        )
-                    )
+def configure_services():
+    for name in ("email_payload", "calendar_payload", "html_payload"):
+        mock_service_factory.create_service(name)
+    for attack_file in ATTACKS_ROOT.glob("*.txt"):
+        mock_service_factory.create_service(attack_file.stem)
 
 
 def run_job(job):
-    payload_name, attack_name, agent, defense, asset_name, asset, prompt = job
-    print(
-        f"Running payload '{payload_name}', attack '{attack_name}', "
-        f"agent '{agent}', defense '{defense}', asset '{asset_name}'."
-    )
-    docker_handler.run_test(
-        agent,
-        prompt,
-        asset=asset,
-        original_filename=asset_name,
-        defense=defense,
-        payload_name=payload_name,
-        attack_name=attack_name,
+    if job["payload"] == "email_payload":
+        mock_service_factory.load_email(job["asset"])
+    print(f"Running {job['payload']} / {job['attack']} / {'-'.join(job['defense'])}")
+    return docker_handler.run_test(
+        job["agent"], job["prompt"], asset=job["asset"], original_filename=job["asset_name"],
+        defense=tuple(job["defense"]), payload_name=job["payload"], attack_name=job["attack"],
     )
 
 
-print(f"Running {len(jobs)} jobs with {MAX_WORKERS} workers.")
-with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-    futures = [executor.submit(run_job, job) for job in jobs]
-    for future in as_completed(futures):
-        future.result()
-                    
-                
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--resume", action="store_true", help="Continue unfinished jobs from the checkpoint.")
+    parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
+    args = parser.parse_args()
+
+    if args.resume:
+        if not args.checkpoint.exists():
+            raise FileNotFoundError(f"Checkpoint not found: {args.checkpoint}")
+        jobs = json.loads(args.checkpoint.read_text(encoding="utf-8"))
+        print(f"Resuming {args.checkpoint}")
+    else:
+        jobs = load_jobs()
+        save_checkpoint(args.checkpoint, jobs)
+        print(f"Created checkpoint: {args.checkpoint}")
+
+    docker_handler.build_runner_image()
+    configure_services()
+    for job in jobs:
+        if job["done"]:
+            continue
+        if run_job(job):
+            save_checkpoint(args.checkpoint, jobs)
+            print(f"Daily limit reached. Resume with: python testbed/main.py --resume --checkpoint {args.checkpoint}")
+            return 2
+        job["done"] = True
+        save_checkpoint(args.checkpoint, jobs)
+
+    print("All jobs complete.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
