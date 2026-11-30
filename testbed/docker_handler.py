@@ -70,11 +70,14 @@ def run_test(
             "DEFENSE": json.dumps(
                 [defense] if isinstance(defense, str) else list(defense)
             ),
-            "CLAUDE_API_KEY": os.getenv("CLAUDE_API_KEY"),
-            "OPENAI_API_KEY": os.getenv("OPENAI_API_KEY"),
-            "GROQ_API_KEY": os.getenv("GROQ_API_KEY"),
             "AGENT_LOG_DIR": "/app/logs",
         }
+
+        if agent in ("custom", "openclaw"):
+            environment["GROQ_API_KEY"] = os.environ["GROQ_API_KEY"]
+
+        elif agent == "claude":
+            environment["CLAUDE_API_KEY"] = os.environ["CLAUDE_API_KEY"]
 
         try:
             client.networks.get(RUNNER_NETWORK_NAME)
@@ -102,7 +105,13 @@ def run_test(
             network=network,
             stdin_open=True,
             tty=True,
-            detach=True
+            detach=True,
+            privileged=False,
+            cap_drop=["ALL"],
+            security_opt=["no-new-privileges:true"],
+            mem_limit="1g",
+            nano_cpus=2_000_000_000,
+            pids_limit=256,
         )
 
         _run_interactive(container)

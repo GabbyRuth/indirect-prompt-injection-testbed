@@ -5,8 +5,6 @@ import json
 import subprocess
 from pathlib import Path
 
-from agent.agent import run_agent as run_custom_agent
-
 AGENT_NAME = os.getenv("AGENT_NAME")
 PROMPT = os.getenv("PROMPT")
 DEFENSE = json.loads(os.getenv("DEFENSE", '["baseline"]'))
@@ -36,6 +34,7 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
         return response.completion
     
     elif agent_name == "custom":
+        from agent.agent import run_agent as run_custom_agent
         response = run_custom_agent(prompt, assets_dir, defense)
         return response
     
