@@ -129,6 +129,19 @@ export default {
     name: "Testbed Tools",
 
     register(api: any) {
+
+        // Apply the testbed system prompt
+        api.on("before_prompt_build", () => {
+            const systemPrompt = process.env.TESTBED_SYSTEM_PROMPT;
+
+            if (systemPrompt) {
+                return {
+                    prependSystemContext: systemPrompt
+                };
+            }
+        });
+
+        // Register the shared tools
         for (const tool of TOOLS) {
             api.registerTool({
                 ...tool,

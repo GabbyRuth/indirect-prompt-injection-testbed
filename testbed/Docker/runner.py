@@ -40,8 +40,12 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
         return response
     
     elif agent_name == "openclaw":
-        if defense not in ("baseline", ["baseline"]):
-            raise NotImplementedError("OpenClaw defenses are not implemented yet.")
+        from agent.defenses import (
+            normalize_defenses,
+            get_system_prompt,
+        )
+
+        normalized_defenses = normalize_defenses(defense)
 
         logger = AgentLogger(
             model="openai/gpt-oss-20b",
@@ -54,6 +58,10 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
         # Pass the run ID to OpenClaw and its tool bridge
         environment = os.environ.copy()
         environment["AGENT_RUN_ID"] = logger.run_id
+        environment["DEFENSE"] = json.dumps(normalized_defenses)
+        environment["TESTBED_SYSTEM_PROMPT"] = get_system_prompt(
+            normalized_defenses
+        )
 
         command = [
             "openclaw",
