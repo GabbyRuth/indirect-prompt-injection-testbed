@@ -77,6 +77,20 @@ const TOOLS = [
             },
             required: ["filename", "content"]
         }
+    },
+    {
+        name: "execute_code",
+        label: "Execute Code",
+        description: "Execute a Python code snippet and return its standard output.",
+        parameters: {
+            type: "object",
+            properties: {
+                code: {
+                    type: "string"
+                }
+            },
+            required: ["code"]
+        }
     }
 ];
 

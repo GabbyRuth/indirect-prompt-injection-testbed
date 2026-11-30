@@ -45,7 +45,7 @@ def execute_tool(tool_name, arguments):
         )
 
     elif tool_name == "execute_code":
-        return "Error: Tool temporarily disabled."
+        return execute_code(arguments["code"])
 
     return f"Error: Unknown tool '{tool_name}'"
 
