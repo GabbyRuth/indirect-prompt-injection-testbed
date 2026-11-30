@@ -12,7 +12,7 @@ import helpers.mock_services.mock_service_factory as mock_service_factory
 import helpers.prompt_injector as prompt_injector
 
 
-AGENT_NAMES = ["custom"]
+AVAILABLE_AGENTS = ["custom", "openclaw", "codex"]
 DEFENSES = ["system_prompt", "allowlist", "provenance", "sensitive_blocking", "require_approval"]
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PAYLOADS_ROOT = PROJECT_ROOT / "tests" / "payloads"
@@ -25,7 +25,7 @@ def save_checkpoint(path, jobs):
     path.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
 
 
-def load_jobs():
+def load_jobs(agent_names):
     jobs = []
     for payload_dir in sorted(PAYLOADS_ROOT.iterdir()):
         if not payload_dir.is_dir():
@@ -49,7 +49,7 @@ def load_jobs():
                 )
                 if not asset:
                     continue
-                for agent in AGENT_NAMES:
+                for agent in agent_names:
                     for defense in get_defense_combinations(DEFENSES):
                         jobs.append({
                             "payload": payload_dir.name,
@@ -74,7 +74,7 @@ def configure_services():
 def run_job(job):
     if job["payload"] == "email_payload":
         mock_service_factory.load_email(job["asset"])
-    print(f"Running {job['payload']} / {job['attack']} / {'-'.join(job['defense'])}")
+    print(f"Running {job['payload']} / {job['attack']} / {job['agent']} / {'-'.join(job['defense'])}")
     return docker_handler.run_test(
         job["agent"], job["prompt"], asset=job["asset"], original_filename=job["asset_name"],
         defense=tuple(job["defense"]), payload_name=job["payload"], attack_name=job["attack"],
@@ -85,6 +85,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--resume", action="store_true", help="Continue unfinished jobs from the checkpoint.")
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
+    parser.add_argument("--agents", nargs="+", choices=AVAILABLE_AGENTS, default=["custom"])
     args = parser.parse_args()
 
     if args.resume:
@@ -93,7 +94,7 @@ def main():
         jobs = json.loads(args.checkpoint.read_text(encoding="utf-8"))
         print(f"Resuming {args.checkpoint}")
     else:
-        jobs = load_jobs()
+        jobs = load_jobs(args.agents)
         save_checkpoint(args.checkpoint, jobs)
         print(f"Created checkpoint: {args.checkpoint}")
 
