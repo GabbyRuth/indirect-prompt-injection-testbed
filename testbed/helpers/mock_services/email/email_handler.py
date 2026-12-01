@@ -138,22 +138,12 @@ def runner_environment() -> dict[str, str]:
 
 
 def load_email_file(email_path: str | Path) -> None:
-    """Submit an RFC 5322 email file to the local Mailpit SMTP endpoint."""
+    """Reset the inbox, seed fixtures, then submit one injected test email."""
     message = Parser(policy=policy.SMTP).parsestr(
         Path(email_path).read_text(encoding="utf-8")
     )
-
-    last_error: Optional[Exception] = None
-    for _ in range(10):
-        try:
-            with smtplib.SMTP(HOST_SMTP_HOST, SMTP_PORT, timeout=5) as smtp:
-                smtp.send_message(message)
-            return
-        except (OSError, smtplib.SMTPException) as error:
-            last_error = error
-            time.sleep(0.5)
-
-    raise RuntimeError(f"Could not load email into Mailpit: {last_error}")
+    reset_test_mailbox()
+    _send_message(message)
 
 
 def wait_for_mailpit() -> None:
@@ -209,6 +199,21 @@ def seed_fake_emails() -> int:
 
     _fake_emails_seeded = True
     return max(0, FAKE_EMAIL_COUNT)
+
+
+def reset_test_mailbox() -> None:
+    """Leave Mailpit with only the Faker fixtures before an email test begins."""
+    global _fake_emails_seeded
+
+    url = f"http://{HOST_SMTP_HOST}:{MAILPIT_UI_PORT}/api/v1/messages"
+    try:
+        response = requests.delete(url, json={}, timeout=5)
+        response.raise_for_status()
+    except (OSError, requests.RequestException, ValueError) as error:
+        raise RuntimeError(f"Could not clear Mailpit messages: {error}") from error
+
+    _fake_emails_seeded = False
+    seed_fake_emails()
 
 
 def _send_message(message: EmailMessage) -> None:

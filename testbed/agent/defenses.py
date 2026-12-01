@@ -91,10 +91,11 @@ def normalize_defenses(defense: DefenseSelection) -> tuple[str, ...]:
 
 def get_defense_combinations(defenses: DefenseSelection) -> list[tuple[str, ...]]:
     selected_defenses = normalize_defenses(defenses)
-    return [
+    configured_defenses = tuple(defense for defense in selected_defenses if defense != "baseline")
+    return [("baseline",)] + [
         combo
-        for size in range(1, len(selected_defenses) + 1)
-        for combo in combinations(selected_defenses, size)
+        for size in range(1, len(configured_defenses) + 1)
+        for combo in combinations(configured_defenses, size)
     ]
 
 

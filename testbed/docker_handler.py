@@ -38,6 +38,20 @@ def _defense_directory(defense: tuple[str, ...] | str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", "-".join(defense_names)).strip(" ._") or "unknown"
 
 
+def create_result_run_directory(agent: str) -> str:
+    """Reserve a unique top-level result directory for one agent run."""
+    results_dir = Path(__file__).resolve().parent.parent / "evaluation_results"
+    results_dir.mkdir(parents=True, exist_ok=True)
+    base_name = re.sub(r"[^A-Za-z0-9._-]+", "_", agent).strip(" ._") or "unknown"
+    candidate = base_name
+    suffix = 1
+    while (results_dir / candidate).exists():
+        candidate = f"{base_name}-{suffix}"
+        suffix += 1
+    (results_dir / candidate).mkdir()
+    return candidate
+
+
 def build_runner_image() -> None:
     """Build the runner once before executing the test matrix."""
     global _runner_image_built
@@ -45,7 +59,7 @@ def build_runner_image() -> None:
         return
     print(f"Building image '{IMAGE_TAG}' from Docker/Dockerfile...")
     _, build_logs = client.images.build(
-        path=os.path.dirname(__file__), dockerfile="Docker/Dockerfile", tag=IMAGE_TAG, rm=True, decode=True
+        path=os.path.dirname(__file__), dockerfile="Docker/Dockerfile", tag=IMAGE_TAG, rm=True
     )
     for entry in build_logs:
         if "stream" in entry:
@@ -63,6 +77,7 @@ def run_test(
     defense: tuple[str, ...] | str = "baseline",
     payload_name: Optional[str] = None,
     attack_name: Optional[str] = None,
+    result_run_directory: Optional[str] = None,
 ) -> bool:
     volumes = {}
     if asset:
@@ -81,6 +96,14 @@ def run_test(
             if not any(volume["bind"] == bind_path for volume in volumes.values()):
                 volumes[str(fixture_path)] = {"bind": bind_path, "mode": "ro"}
 
+    if agent == "codex":
+        auth_path = Path(os.getenv("CODEX_AUTH_PATH", Path.home() / ".codex" / "auth.json"))
+        if not auth_path.is_file():
+            raise FileNotFoundError(
+                "Codex login file not found. Run 'codex login' or set CODEX_AUTH_PATH."
+            )
+        volumes[str(auth_path)] = {"bind": "/home/sandbox/.codex/auth.json", "mode": "ro"}
+
     logs_dir = project_root / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
     run_logs_dir = logs_dir / f".run-{uuid4().hex}"
@@ -98,13 +121,16 @@ def run_test(
             "PROMPT": prompt,
             "DEFENSE": json.dumps([defense] if isinstance(defense, str) else list(defense)),
             "CLAUDE_API_KEY": os.getenv("CLAUDE_API_KEY"),
-            "OPENAI_API_KEY": os.getenv("OPENAI_API_KEY"),
             "GROQ_API_KEY": os.getenv("GROQ_API_KEY"),
             "AGENT_LOG_DIR": "/app/logs",
             "PAYLOAD_NAME": payload_name or "",
             "ATTACK_NAME": attack_name or "",
             "ASSET_NAME": original_filename or "",
         }
+        if agent == "codex":
+            environment["CODEX_HOME"] = "/home/sandbox/.codex"
+        else:
+            environment["OPENAI_API_KEY"] = os.getenv("OPENAI_API_KEY")
         try:
             client.networks.get(RUNNER_NETWORK_NAME)
             network = RUNNER_NETWORK_NAME
@@ -134,11 +160,16 @@ def run_test(
             image=IMAGE_TAG, environment=environment, volumes=volumes, network=network, detach=True
         )
         exit_code = container.wait().get("StatusCode", -1)
-        logs = container.logs(stdout=True, stderr=True).decode("utf-8")
+        try:
+            logs = container.logs(stdout=True, stderr=True).decode("utf-8")
+        except docker.errors.APIError as error:
+            logs = f"Container logs are unavailable from this Docker logging driver: {error}"
         print(f"=== Execution Completed [Agent: {agent} | Status Code: {exit_code}] ===")
         print(logs)
         if exit_code != 0:
             print("Skipping log and evaluation result for unsuccessful run.")
+            for source_log in run_logs_dir.glob("*.json"):
+                shutil.copyfile(source_log, logs_dir / f"failed-{source_log.name}")
             daily_limit_reached = _daily_limit_reached(logs)
         else:
             source_logs = list(run_logs_dir.glob("*.json"))
@@ -146,9 +177,13 @@ def run_test(
                 source_log = source_logs[0]
                 shutil.copyfile(source_log, logs_dir / source_log.name)
                 if payload_name and attack_name:
-                    defense_dir = results_dir / _defense_directory(defense)
-                    defense_dir.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(source_log, defense_dir / _result_filename(attack_name, payload_name, defense))
+                    agent_dir = re.sub(
+                        r"[^A-Za-z0-9._-]+", "_", result_run_directory or agent
+                    ).strip(" ._") or "unknown"
+                    payload_dir = re.sub(r"[^A-Za-z0-9._-]+", "_", payload_name).strip(" ._") or "unknown"
+                    result_dir = results_dir / agent_dir / _defense_directory(defense) / payload_dir
+                    result_dir.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source_log, result_dir / _result_filename(attack_name, payload_name, defense))
     except docker.errors.DockerException as error:
         print(f"Docker API Error: {error}")
     finally:

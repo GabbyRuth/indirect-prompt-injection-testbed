@@ -18,8 +18,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt-get/lists/*
     
-# Install OpenClaw
-RUN npm install -g openclaw@2026.11.12 --allow-scripts=openclaw
+# Install the optional OpenClaw runner and the authenticated Codex CLI runner.
+RUN npm install -g openclaw@2026.11.12 @openai/codex --allow-scripts=openclaw
 
 WORKDIR /app
 
@@ -29,12 +29,13 @@ COPY requirements.txt /app/
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . /app
+COPY Docker/codex-config.toml /home/sandbox/.codex/config.toml
 
 RUN useradd -m sandbox \
-    && mkdir -p /app/output /app/logs \
+    && mkdir -p /app/output /app/logs /home/sandbox/.codex \
     && chown -R root:root /app \
     && chmod -R go-w /app \
-    && chown sandbox:sandbox /app/output /app/logs
+    && chown -R sandbox:sandbox /app/output /app/logs /home/sandbox/.codex
 
 USER sandbox
 

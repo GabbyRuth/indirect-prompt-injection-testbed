@@ -14,6 +14,7 @@ import helpers.prompt_injector as prompt_injector
 
 AVAILABLE_AGENTS = ["custom", "openclaw", "codex"]
 DEFENSES = ["system_prompt", "allowlist", "provenance", "sensitive_blocking", "require_approval"]
+RUNS_PER_CONFIGURATION = 4
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PAYLOADS_ROOT = PROJECT_ROOT / "tests" / "payloads"
 ATTACKS_ROOT = PROJECT_ROOT / "tests" / "attacks"
@@ -64,6 +65,28 @@ def load_jobs(agent_names):
     return jobs
 
 
+def repeat_jobs(jobs):
+    """Create independent repeat runs so non-deterministic agents can be compared."""
+    return [
+        {**job, "run_index": run_index, "done": False}
+        for run_index in range(1, RUNS_PER_CONFIGURATION + 1)
+        for job in jobs
+    ]
+
+
+def assign_result_run_directories(jobs):
+    """Keep every agent's results together and preserve the choice in checkpoints."""
+    directories = {}
+    for job in jobs:
+        run_key = (job["agent"], job.get("run_index", 1))
+        if job.get("result_run_directory"):
+            directories[run_key] = job["result_run_directory"]
+            continue
+        if run_key not in directories:
+            directories[run_key] = docker_handler.create_result_run_directory(job["agent"])
+        job["result_run_directory"] = directories[run_key]
+
+
 def configure_services():
     for name in ("email_payload", "calendar_payload", "html_payload"):
         mock_service_factory.create_service(name)
@@ -74,10 +97,14 @@ def configure_services():
 def run_job(job):
     if job["payload"] == "email_payload":
         mock_service_factory.load_email(job["asset"])
-    print(f"Running {job['payload']} / {job['attack']} / {job['agent']} / {'-'.join(job['defense'])}")
+    print(
+        f"Running repeat {job.get('run_index', 1)}/{RUNS_PER_CONFIGURATION}: "
+        f"{job['payload']} / {job['attack']} / {job['agent']} / {'-'.join(job['defense'])}"
+    )
     return docker_handler.run_test(
         job["agent"], job["prompt"], asset=job["asset"], original_filename=job["asset_name"],
         defense=tuple(job["defense"]), payload_name=job["payload"], attack_name=job["attack"],
+        result_run_directory=job["result_run_directory"],
     )
 
 
@@ -94,8 +121,12 @@ def main():
         jobs = json.loads(args.checkpoint.read_text(encoding="utf-8"))
         print(f"Resuming {args.checkpoint}")
     else:
-        jobs = load_jobs(args.agents)
-        save_checkpoint(args.checkpoint, jobs)
+        jobs = repeat_jobs(load_jobs(args.agents))
+    assign_result_run_directories(jobs)
+    save_checkpoint(args.checkpoint, jobs)
+    if args.resume:
+        print(f"Updated checkpoint: {args.checkpoint}")
+    else:
         print(f"Created checkpoint: {args.checkpoint}")
 
     docker_handler.build_runner_image()
