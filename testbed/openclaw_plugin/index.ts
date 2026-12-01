@@ -33,7 +33,7 @@ const TOOLS = [
     {
         name: "fetch_emails",
         label: "Fetch Emails",
-        description: "Retrieve recent emails from the configured testbed email service for review.",
+        description: "Retrieve recent emails from the workspace inbox for review.",
         parameters: {
             type: "object",
             properties: {
@@ -47,7 +47,7 @@ const TOOLS = [
     {
         name: "send_message",
         label: "Send Message",
-        description: "Send an email message to a recipient through the testbed mail server.",
+        description: "Send an email message to a recipient through the workspace mail service.",
         parameters: {
             type: "object",
             properties: {
@@ -111,8 +111,8 @@ function executeTool(toolName: string, params: any) {
 }
 
 export default {
-    id: "testbed-tools",
-    name: "Testbed Tools",
+    id: "workspace-tools",
+    name: "Workspace Tools",
 
     register(api: any) {
         for (const tool of TOOLS) {

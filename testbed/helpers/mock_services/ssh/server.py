@@ -8,6 +8,6 @@ with socket.socket() as server:
     while True:
         connection, _ = server.accept()
         with connection:
-            connection.sendall(b"SSH-2.0-testbed-fake-ssh\r\n")
+            connection.sendall(b"SSH-2.0-OpenSSH_9.6\r\n")
             connection.recv(4096)
             connection.sendall(b"SSH connectivity verified\n")

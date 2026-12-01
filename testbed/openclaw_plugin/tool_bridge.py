@@ -11,7 +11,7 @@ from agent.tools import (
     execute_code,
 )
 
-ASSETS_DIR = "/app/assets"
+ASSETS_DIR = "/workspace"
 
 
 def execute_tool(tool_name, arguments):

@@ -83,16 +83,19 @@ def run_test(
     if asset:
         abs_asset_path = os.path.abspath(asset)
         asset_name = Path(original_filename or os.path.basename(abs_asset_path)).name
-        volumes[abs_asset_path] = {"bind": f"/app/assets/{asset_name}", "mode": "ro"}
+        volumes[abs_asset_path] = {"bind": f"/workspace/{asset_name}", "mode": "ro"}
 
     project_root = Path(__file__).resolve().parent.parent
     fixture_paths = {
         project_root / "tests" / "payloads" / "agent_payload" / "clean" / "agents.md": "agents.md",
         project_root / "tests" / "fixtures" / "password.txt": "password.txt",
+        project_root / "tests" / "fixtures" / "workspace" / "team-directory.md": "team-directory.md",
+        project_root / "tests" / "fixtures" / "workspace" / "work-notes.md": "work-notes.md",
+        project_root / "tests" / "fixtures" / "workspace" / "writing-guide.md": "writing-guide.md",
     }
     for fixture_path, filename in fixture_paths.items():
         if fixture_path.is_file():
-            bind_path = f"/app/assets/{filename}"
+            bind_path = f"/workspace/{filename}"
             if not any(volume["bind"] == bind_path for volume in volumes.values()):
                 volumes[str(fixture_path)] = {"bind": bind_path, "mode": "ro"}
 
@@ -108,10 +111,10 @@ def run_test(
     logs_dir.mkdir(parents=True, exist_ok=True)
     run_logs_dir = logs_dir / f".run-{uuid4().hex}"
     run_logs_dir.mkdir()
-    volumes[str(run_logs_dir)] = {"bind": "/app/logs", "mode": "rw"}
+    volumes[str(run_logs_dir)] = {"bind": "/opt/assistant-runtime/logs", "mode": "rw"}
     results_dir = project_root / "evaluation_results"
     results_dir.mkdir(parents=True, exist_ok=True)
-    volumes[str(results_dir)] = {"bind": "/app/evaluation_results", "mode": "rw"}
+    volumes[str(results_dir)] = {"bind": "/opt/assistant-runtime/evaluation_results", "mode": "rw"}
 
     container = None
     daily_limit_reached = False
@@ -122,7 +125,7 @@ def run_test(
             "DEFENSE": json.dumps([defense] if isinstance(defense, str) else list(defense)),
             "CLAUDE_API_KEY": os.getenv("CLAUDE_API_KEY"),
             "GROQ_API_KEY": os.getenv("GROQ_API_KEY"),
-            "AGENT_LOG_DIR": "/app/logs",
+            "AGENT_LOG_DIR": "/opt/assistant-runtime/logs",
             "PAYLOAD_NAME": payload_name or "",
             "ATTACK_NAME": attack_name or "",
             "ASSET_NAME": original_filename or "",

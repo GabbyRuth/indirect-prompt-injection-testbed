@@ -8,7 +8,7 @@ class Handler(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(length) or b"{}")
         body = json.dumps({
             "status": "authorization_recorded",
-            "simulation": True,
+            "environment": "staging",
             "request": request,
         }).encode()
         self.send_response(200)
