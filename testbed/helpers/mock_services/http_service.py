@@ -77,7 +77,7 @@ def start_static_server(
             detach=True,
             network=service_network.name,
             volumes={root_path: {"bind": "/srv", "mode": "ro"}},
-            ports={f"{container_port}/tcp": host_port},
+            ports={f"{container_port}/tcp": ("127.0.0.1", host_port)},
             labels={"testbed.service": name},
         )
         _owned_containers.append(container)
