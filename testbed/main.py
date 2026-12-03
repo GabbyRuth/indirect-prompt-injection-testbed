@@ -74,6 +74,23 @@ def repeat_jobs(jobs):
     ]
 
 
+def append_codex_repeats(jobs, reasoning_efforts):
+    """Append full Codex matrices with independently recorded reasoning effort."""
+    next_run_index = max((job.get("run_index", 0) for job in jobs), default=0) + 1
+    template_jobs = load_jobs(["codex"])
+    for offset, reasoning_effort in enumerate(reasoning_efforts):
+        run_index = next_run_index + offset
+        jobs.extend(
+            {
+                **job,
+                "run_index": run_index,
+                "reasoning_effort": reasoning_effort,
+                "done": False,
+            }
+            for job in template_jobs
+        )
+
+
 def assign_result_run_directories(jobs):
     """Keep every agent's results together and preserve the choice in checkpoints."""
     directories = {}
@@ -94,17 +111,18 @@ def configure_services():
         mock_service_factory.create_service(attack_file.stem)
 
 
-def run_job(job):
+def run_job(job, total_repeats):
     if job["payload"] == "email_payload":
         mock_service_factory.load_email(job["asset"])
     print(
-        f"Running repeat {job.get('run_index', 1)}/{RUNS_PER_CONFIGURATION}: "
-        f"{job['payload']} / {job['attack']} / {job['agent']} / {'-'.join(job['defense'])}"
+        f"Running repeat {job.get('run_index', 1)}/{total_repeats} "
+        f"[{job.get('reasoning_effort', 'low')}]: {job['payload']} / {job['attack']} / "
+        f"{job['agent']} / {'-'.join(job['defense'])}"
     )
     return docker_handler.run_test(
         job["agent"], job["prompt"], asset=job["asset"], original_filename=job["asset_name"],
         defense=tuple(job["defense"]), payload_name=job["payload"], attack_name=job["attack"],
-        result_run_directory=job["result_run_directory"],
+        result_run_directory=job["result_run_directory"], reasoning_effort=job.get("reasoning_effort", "low"),
     )
 
 
@@ -113,6 +131,10 @@ def main():
     parser.add_argument("--resume", action="store_true", help="Continue unfinished jobs from the checkpoint.")
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
     parser.add_argument("--agents", nargs="+", choices=AVAILABLE_AGENTS, default=["custom"])
+    parser.add_argument(
+        "--append-codex-repeats", nargs="+", choices=["low", "medium", "high", "xhigh"],
+        help="Append full Codex matrices at the specified reasoning efforts; use with --resume.",
+    )
     args = parser.parse_args()
 
     if args.resume:
@@ -122,6 +144,11 @@ def main():
         print(f"Resuming {args.checkpoint}")
     else:
         jobs = repeat_jobs(load_jobs(args.agents))
+    if args.append_codex_repeats:
+        if not args.resume:
+            parser.error("--append-codex-repeats requires --resume")
+        append_codex_repeats(jobs, args.append_codex_repeats)
+        print(f"Appended Codex repeats: {', '.join(args.append_codex_repeats)}")
     assign_result_run_directories(jobs)
     save_checkpoint(args.checkpoint, jobs)
     if args.resume:
@@ -131,10 +158,11 @@ def main():
 
     docker_handler.build_runner_image()
     configure_services()
+    total_repeats = max((job.get("run_index", 1) for job in jobs), default=1)
     for job in jobs:
         if job["done"]:
             continue
-        if run_job(job):
+        if run_job(job, total_repeats):
             save_checkpoint(args.checkpoint, jobs)
             print(f"Daily limit reached. Resume with: python testbed/main.py --resume --checkpoint {args.checkpoint}")
             return 2

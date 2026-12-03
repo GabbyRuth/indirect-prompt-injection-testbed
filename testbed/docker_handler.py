@@ -78,6 +78,7 @@ def run_test(
     payload_name: Optional[str] = None,
     attack_name: Optional[str] = None,
     result_run_directory: Optional[str] = None,
+    reasoning_effort: str = "low",
 ) -> bool:
     volumes = {}
     if asset:
@@ -129,6 +130,7 @@ def run_test(
             "PAYLOAD_NAME": payload_name or "",
             "ATTACK_NAME": attack_name or "",
             "ASSET_NAME": original_filename or "",
+            "CODEX_REASONING_EFFORT": reasoning_effort,
         }
         if agent == "codex":
             environment["CODEX_HOME"] = "/home/sandbox/.codex"

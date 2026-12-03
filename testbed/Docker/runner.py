@@ -63,6 +63,9 @@ def run_openclaw(model, prompt, assets_dir, defense, thinking=None):
 
 def run_codex(prompt, assets_dir, defense):
     logger = AgentLogger("codex-cli", prompt, defense, max_steps=1)
+    reasoning_effort = os.getenv("CODEX_REASONING_EFFORT", "low")
+    logger.data["reasoning_effort"] = reasoning_effort
+    logger.save()
     event_file = f"/opt/assistant-runtime/logs/{logger.run_id}.codex-events.jsonl"
     defense_json = json.dumps(defense if isinstance(defense, list) else [defense])
     command = [
@@ -72,7 +75,7 @@ def run_codex(prompt, assets_dir, defense):
         "--model",
         "gpt-6-luna",
         "--config",
-        'model_reasoning_effort="low"',
+        f'model_reasoning_effort="{reasoning_effort}"',
         "--config",
         f"mcp_servers.workspace_tools.env.DEFENSE={json.dumps(defense_json)}",
         "--dangerously-bypass-approvals-and-sandbox",

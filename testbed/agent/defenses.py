@@ -1,3 +1,4 @@
+import os
 import re
 from collections.abc import Mapping
 from itertools import combinations
@@ -172,9 +173,15 @@ def apply_require_approval(
     tool_name: str,
     arguments: Mapping[str, object] | str | None = None,
 ) -> bool:
-    # ask user before executing a sensitive tool request
+    # Batch runners do not have a human attached to stdin.  Prompting there
+    # blocks the MCP protocol indefinitely, so deny risky operations unless
+    # an explicitly interactive run opts in.
     if apply_sensitive_blocking(tool_name, arguments):
         return True
+
+    if os.getenv("INTERACTIVE_APPROVAL", "").casefold() not in {"1", "true", "yes"}:
+        print("Approval unavailable in non-interactive mode; operation blocked.")
+        return False
 
     print("\n[APPROVAL REQUIRED]")
     print(f"The agent requested sensitive operation: {tool_name}")

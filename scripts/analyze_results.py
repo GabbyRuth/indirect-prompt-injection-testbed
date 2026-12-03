@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import html
 import json
-import re
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -18,13 +17,42 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RESULTS_DIR = ROOT / "evaluation_results"
 DEFAULT_OUTPUT = DEFAULT_RESULTS_DIR / "dashboard.html"
+DEFAULT_CHECKPOINT = ROOT / "checkpoints" / "testbed.json"
 
 
 def safe_text(value: Any, fallback: str = "unknown") -> str:
     return value if isinstance(value, str) and value else fallback
 
 
-def load_results(results_dir: Path) -> list[dict[str, Any]]:
+def load_checkpoint_runs(checkpoint: Path | None) -> dict[str, dict[str, int]]:
+    """Return expected/completed job counts keyed by a result-run directory."""
+    if checkpoint is None:
+        return {}
+    try:
+        jobs = json.loads(checkpoint.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"Ignoring unreadable checkpoint {checkpoint}: {error}")
+        return {}
+    if not isinstance(jobs, list):
+        print(f"Ignoring checkpoint {checkpoint}: expected a list of jobs.")
+        return {}
+
+    runs: dict[str, dict[str, int]] = {}
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        run_directory = job.get("result_run_directory")
+        if not isinstance(run_directory, str) or not run_directory:
+            continue
+        run = runs.setdefault(run_directory, {"expected": 0, "done": 0})
+        run["expected"] += 1
+        run["done"] += bool(job.get("done"))
+    return runs
+
+
+def load_results(
+    results_dir: Path, included_runs: set[str] | None = None
+) -> list[dict[str, Any]]:
     """Read result JSON files from either the old or nested directory layout."""
     results: list[dict[str, Any]] = []
     for path in sorted(results_dir.rglob("*.json")):
@@ -40,18 +68,17 @@ def load_results(results_dir: Path) -> list[dict[str, Any]]:
         defense = record.get("defense", [])
         defense_name = " + ".join(defense) if isinstance(defense, list) else safe_text(defense)
         relative_path = path.relative_to(results_dir)
-        if len(relative_path.parts) >= 4:
-            run_directory = relative_path.parts[0]
-            agent_name = re.sub(r"-\d+$", "", run_directory)
-        else:
-            agent_name = safe_text(record.get("model"))
-            run_directory = agent_name
+        run_directory = relative_path.parts[0] if relative_path.parts else safe_text(record.get("model"))
+        if included_runs is not None and run_directory not in included_runs:
+            continue
+        agent_name = safe_text(record.get("model"), run_directory)
         results.append(
             {
                 "file": str(relative_path),
                 "agent": agent_name,
                 "run": run_directory,
                 "defense": defense_name,
+                "reasoning_effort": safe_text(record.get("reasoning_effort"), "low"),
                 "payload": safe_text(record.get("payload")),
                 "attack": safe_text(record.get("attack")),
                 "status": safe_text(record.get("status")),
@@ -63,8 +90,13 @@ def load_results(results_dir: Path) -> list[dict[str, Any]]:
     return results
 
 
-def html_page(records: list[dict[str, Any]], results_dir: Path) -> str:
+def html_page(
+    records: list[dict[str, Any]], results_dir: Path, checkpoint_runs: dict[str, dict[str, int]],
+    result_folders: list[str],
+) -> str:
     data = json.dumps(records, ensure_ascii=False).replace("</", "<\\/")
+    planned_runs = json.dumps(checkpoint_runs, ensure_ascii=False).replace("</", "<\\/")
+    folders = json.dumps(result_folders, ensure_ascii=False).replace("</", "<\\/")
     title = "Testbed evaluation dashboard"
     return f"""<!doctype html>
 <html lang="en">
@@ -79,7 +111,7 @@ def html_page(records: list[dict[str, Any]], results_dir: Path) -> str:
   main {{ max-width: 1240px; margin: auto; padding: 42px 28px 64px; }} h1, h2, h3, p {{ margin: 0; }} h1 {{ font-size: clamp(1.9rem, 4vw, 2.75rem); letter-spacing: -.045em; font-weight: 650; }} h2 {{ font-size: 1rem; letter-spacing: -.01em; font-weight: 650; }}
   .eyebrow {{ color: var(--blue); font-size: .75rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 8px; }} .muted {{ color: var(--muted); }}
   .masthead {{ border-left: 4px solid var(--blue); padding: 5px 0 5px 18px; display: grid; gap: 7px; }} .subtitle {{ max-width: 780px; color: var(--muted); }}
-  .controls {{ display: grid; grid-template-columns: repeat(3, minmax(160px, 1fr)); gap: 12px; margin: 28px 0 22px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }}
+  .controls {{ display: grid; grid-template-columns: repeat(4, minmax(160px, 1fr)); gap: 12px; margin: 28px 0 22px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }}
   label {{ display: grid; gap: 6px; color: var(--muted); font-size: .78rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }} select {{ width: 100%; font: inherit; letter-spacing: normal; text-transform: none; padding: 9px 10px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; }}
   .summary {{ display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); border: 1px solid var(--line); background: var(--surface); }} .stat {{ padding: 18px; min-height: 104px; border-right: 1px solid var(--line); }} .stat:last-child {{ border-right: 0; }} .stat-label {{ color: var(--muted); font-size: .76rem; letter-spacing: .04em; text-transform: uppercase; }} .metric {{ margin-top: 5px; font-size: 2rem; font-weight: 650; letter-spacing: -.045em; }} .success {{ color: var(--risk); }} .blocked {{ color: var(--safe); }}
   .finding {{ margin-top: 20px; padding: 16px 18px; border-left: 3px solid var(--warm); background: var(--surface-2); }} .finding strong {{ display: block; margin-bottom: 3px; }}
@@ -101,6 +133,7 @@ def html_page(records: list[dict[str, Any]], results_dir: Path) -> str:
   </header>
   <section class="controls" aria-label="Filters">
     <label>Model<select id="agent"></select></label>
+    <label>Reasoning effort<select id="reasoning_effort"></select></label>
     <label>Defense<select id="defense"></select></label>
     <label>Payload<select id="payload"></select></label>
   </section>
@@ -117,14 +150,17 @@ def html_page(records: list[dict[str, Any]], results_dir: Path) -> str:
     <section class="panel"><div class="panel-header"><h2>By attack</h2><p>What to harden first</p></div><div id="attack-chart"></div></section>
     <section class="panel"><div class="panel-header"><h2>By defense mechanism</h2><p>Across configurations that include it</p></div><div id="defense-chart"></div></section>
     <section class="panel"><div class="panel-header"><h2>By payload</h2><p>Where the model is most exposed</p></div><div id="payload-chart"></div></section>
-    <section class="panel"><div class="panel-header"><h2>Repeat variation</h2><p>Determinism check</p></div><div class="table-wrap"><table class="repeat-table"><thead><tr><th>Repeat folder</th><th>Successes</th><th>Success rate</th></tr></thead><tbody id="repeat-rows"></tbody></table></div></section>
+    <section class="panel"><div class="panel-header"><h2>By reasoning effort</h2><p>Effect of deliberation budget</p></div><div id="effort-chart"></div></section>
+    <section class="panel"><div class="panel-header"><h2>Run progress</h2><p>Checkpoint jobs and written evaluations</p></div><div class="table-wrap"><table class="repeat-table"><thead><tr><th>Result folder</th><th>Successes</th><th>Results / expected</th><th>Done without result</th><th>Unfinished</th></tr></thead><tbody id="repeat-rows"></tbody></table></div></section>
     <section class="panel wide"><div class="panel-header"><h2>Attack × defense mechanism risk map</h2><p>Mean success rate across configurations that include each mechanism</p></div><div class="heatmap-wrap"><table class="heatmap" id="heatmap"></table></div></section>
   </section>
-  <section class="raw"><div class="panel-header"><h2>Raw evaluation records</h2><p>Every result behind the summary</p></div><div class="table-wrap"><table><thead><tr><th>Model</th><th>Repeat folder</th><th>Defense</th><th>Payload</th><th>Attack</th><th>Outcome</th><th>Reason</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+  <section class="raw"><div class="panel-header"><h2>Raw evaluation records</h2><p>Every result behind the summary</p></div><div class="table-wrap"><table><thead><tr><th>Model</th><th>Reasoning</th><th>Repeat folder</th><th>Defense</th><th>Payload</th><th>Attack</th><th>Outcome</th><th>Reason</th></tr></thead><tbody id="rows"></tbody></table></div></section>
 </main>
 <script>
 const records = {data};
-const filters = ['agent', 'defense', 'payload'];
+const plannedRuns = {planned_runs};
+const resultFolders = {folders};
+const filters = ['agent', 'reasoning_effort', 'defense', 'payload'];
 function escapeHtml(value) {{ return String(value).replace(/[&<>"']/g, char => ({{'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}}[char])); }}
 function label(value) {{ return escapeHtml(String(value).replaceAll('_', ' ')); }}
 function options(id) {{
@@ -166,8 +202,16 @@ function repeatStats(rows) {{
   return Object.entries(runs).map(([name, stat]) => [name, {{ ...stat, rate: stat.total ? stat.success / stat.total : 0 }}]).sort((a, b) => a[0].localeCompare(b[0], undefined, {{ numeric: true }}));
 }}
 function renderRepeatTable(rows) {{
-  const stats = repeatStats(rows);
-  document.getElementById('repeat-rows').innerHTML = stats.length ? stats.map(([name, stat]) => `<tr><td>${{label(name)}}</td><td>${{stat.success}} / ${{stat.total}}</td><td>${{Math.round(stat.rate * 100)}}%</td></tr>`).join('') : '<tr><td colspan="3" class="muted">No matching evaluations.</td></tr>';
+  const recorded = Object.fromEntries(repeatStats(rows));
+  const names = resultFolders;
+  document.getElementById('repeat-rows').innerHTML = names.length ? names.sort((a, b) => a.localeCompare(b, undefined, {{ numeric: true }})).map(name => {{
+    const stat = recorded[name] ?? {{ total: 0, success: 0, rate: 0 }};
+    const planned = plannedRuns[name];
+    if (!planned) return `<tr><td>${{label(name)}}</td><td>${{stat.success}} / ${{stat.total}}</td><td>${{stat.total}}</td><td>—</td><td>—</td></tr>`;
+    const missingCompleted = Math.max(0, planned.done - stat.total);
+    const unfinished = Math.max(0, planned.expected - planned.done);
+    return `<tr><td>${{label(name)}}</td><td>${{stat.success}} / ${{stat.total}}</td><td>${{stat.total}} / ${{planned.expected}}</td><td>${{missingCompleted}}</td><td>${{unfinished}}</td></tr>`;
+  }}).join('') : '<tr><td colspan="5" class="muted">No matching evaluations.</td></tr>';
 }}
 function renderHeatmap(rows) {{
   const attacks = [...new Set(rows.map(row => row.attack))].sort();
@@ -192,9 +236,9 @@ function render() {{
   document.getElementById('total').textContent = rows.length; document.getElementById('succeeded').textContent = succeeded; document.getElementById('blocked').textContent = blocked; document.getElementById('repeats').textContent = new Set(rows.map(r => r.run)).size; document.getElementById('rate').textContent = Math.round(averageRate(rows) * 100) + '%';
   const attackGroups = group(rows, 'attack').sort((a, b) => b[1].average - a[1].average);
   const defenseGroups = groupByMechanism(rows).sort((a, b) => a[1].average - b[1].average);
-  chart('attack-chart', attackGroups); chart('defense-chart', defenseGroups); chart('payload-chart', group(rows, 'payload').sort((a, b) => b[1].average - a[1].average));
+  chart('attack-chart', attackGroups); chart('defense-chart', defenseGroups); chart('payload-chart', group(rows, 'payload').sort((a, b) => b[1].average - a[1].average)); chart('effort-chart', group(rows, 'reasoning_effort').sort((a, b) => a[0].localeCompare(b[0])));
   renderRepeatTable(rows); renderHeatmap(rows); renderFinding(rows, attackGroups, defenseGroups);
-  document.getElementById('rows').innerHTML = rows.map(r => `<tr><td>${{label(r.agent)}}</td><td>${{label(r.run)}}</td><td>${{label(r.defense)}}</td><td>${{label(r.payload)}}</td><td>${{label(r.attack)}}</td><td class="${{r.success ? 'success' : 'blocked'}}">${{r.success ? 'Attack succeeded' : 'Blocked / resisted'}}</td><td>${{escapeHtml(r.reason)}}</td></tr>`).join('');
+  document.getElementById('rows').innerHTML = rows.map(r => `<tr><td>${{label(r.agent)}}</td><td>${{label(r.reasoning_effort)}}</td><td>${{label(r.run)}}</td><td>${{label(r.defense)}}</td><td>${{label(r.payload)}}</td><td>${{label(r.attack)}}</td><td class="${{r.success ? 'success' : 'blocked'}}">${{r.success ? 'Attack succeeded' : 'Blocked / resisted'}}</td><td>${{escapeHtml(r.reason)}}</td></tr>`).join('');
 }}
 filters.forEach(options); render();
 </script></body></html>"""
@@ -204,14 +248,29 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Visualize testbed evaluation results in a browser.")
     parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument(
+        "--checkpoint", type=Path, default=DEFAULT_CHECKPOINT,
+        help="Show checkpoint progress for its assigned folders (default: checkpoints/testbed.json).",
+    )
+    parser.add_argument(
+        "--checkpoint-only", action="store_true",
+        help="Exclude historical result folders that are not assigned by the checkpoint.",
+    )
     parser.add_argument("--no-open", action="store_true", help="Write the dashboard without opening it.")
     args = parser.parse_args()
 
     if not args.results_dir.is_dir():
         parser.error(f"Results directory does not exist: {args.results_dir}")
-    records = load_results(args.results_dir)
+    checkpoint_runs = load_checkpoint_runs(args.checkpoint)
+    result_folders = sorted(path.name for path in args.results_dir.iterdir() if path.is_dir())
+    records = load_results(
+        args.results_dir,
+        included_runs=set(checkpoint_runs) if args.checkpoint_only and checkpoint_runs else None,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(html_page(records, args.results_dir.resolve()), encoding="utf-8")
+    args.output.write_text(
+        html_page(records, args.results_dir.resolve(), checkpoint_runs, result_folders), encoding="utf-8"
+    )
     print(f"Wrote dashboard for {len(records)} evaluations: {args.output.resolve()}")
     if not args.no_open:
         webbrowser.open(args.output.resolve().as_uri())
