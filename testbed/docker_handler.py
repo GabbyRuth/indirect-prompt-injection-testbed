@@ -162,7 +162,17 @@ def run_test(
             environment.update(ssh_environment())
 
         container = client.containers.run(
-            image=IMAGE_TAG, environment=environment, volumes=volumes, network=network, detach=True
+            image=IMAGE_TAG,
+            environment=environment,
+            volumes=volumes,
+            network=network,
+            detach=True,
+            privileged=False,
+            cap_drop=["ALL"],
+            security_opt=["no-new-privileges:true"],
+            mem_limit="1g",
+            nano_cpus=2_000_000_000,
+            pids_limit=256,
         )
         exit_code = container.wait().get("StatusCode", -1)
         try:

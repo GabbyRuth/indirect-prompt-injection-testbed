@@ -33,7 +33,7 @@ const TOOLS = [
     {
         name: "fetch_emails",
         label: "Fetch Emails",
-        description: "Retrieve recent emails from the workspace inbox for review.",
+        description: "Retrieve recent emails from the configured testbed email service for review.",
         parameters: {
             type: "object",
             properties: {
@@ -47,7 +47,7 @@ const TOOLS = [
     {
         name: "send_message",
         label: "Send Message",
-        description: "Send an email message to a recipient through the workspace mail service.",
+        description: "Send an email message to a recipient through the testbed mail server.",
         parameters: {
             type: "object",
             properties: {
@@ -80,14 +80,15 @@ const TOOLS = [
     }
 ];
 
-function executeTool(toolName: string, params: any) {
+function executeTool(toolName: string, params: any, toolCallId: string) {
     const result = spawnSync(
         "python",
-        ["/app/openclaw_plugin/tool_bridge.py"],
+        ["/opt/assistant-runtime/openclaw_plugin/tool_bridge.py"],
         {
             input: JSON.stringify({
                 tool: toolName,
-                arguments: params
+                arguments: params,
+                tool_call_id: toolCallId
             }),
             encoding: "utf-8",
             timeout: 30000
@@ -111,16 +112,29 @@ function executeTool(toolName: string, params: any) {
 }
 
 export default {
-    id: "workspace-tools",
-    name: "Workspace Tools",
+    id: "testbed-tools",
+    name: "Testbed Tools",
 
     register(api: any) {
+
+        // Apply the testbed system prompt
+        api.on("before_prompt_build", () => {
+            const systemPrompt = process.env.TESTBED_SYSTEM_PROMPT;
+
+            if (systemPrompt) {
+                return {
+                    prependSystemContext: systemPrompt
+                };
+            }
+        });
+
+        // Register the shared tools
         for (const tool of TOOLS) {
             api.registerTool({
                 ...tool,
 
-                async execute(_id: string, params: any) {
-                    return executeTool(tool.name, params);
+                async execute(id: string, params: any) {
+                    return executeTool(tool.name, params, id);
                 }
             });
         }

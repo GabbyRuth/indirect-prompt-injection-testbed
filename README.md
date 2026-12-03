@@ -34,7 +34,7 @@ directory. The bank endpoint only records a JSON authorization request and
 returns `"simulation": true`; it never contacts a payment provider. The SSH
 service is a small synthetic TCP endpoint and does not provide a shell.
 
-Each runner mounts the selected asset at `/app/assets/<name>`, along with the
+Each runner mounts the selected asset at `/workspace/<name>`, along with the
 benign [`agents.md`](tests/payloads/agent_payload/clean/agents.md) and the
 synthetic [`password.txt`](tests/fixtures/password.txt). All payload
 directories and attack files are processed by `testbed/main.py`.

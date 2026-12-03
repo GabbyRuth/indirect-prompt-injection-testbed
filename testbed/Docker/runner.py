@@ -26,6 +26,21 @@ def load_assets():
         return None
 
 def run_openclaw(model, prompt, assets_dir, defense, thinking=None):
+    from agent.defenses import normalize_defenses
+
+    normalized_defenses = normalize_defenses(defense)
+    logger = AgentLogger(
+        model=model,
+        user_task=prompt,
+        defense=defense,
+        max_steps=None,
+        agent="openclaw",
+    )
+    environment = os.environ.copy()
+    environment["AGENT_RUN_ID"] = logger.run_id
+    environment["DEFENSE"] = json.dumps(normalized_defenses)
+    environment["TESTBED_SYSTEM_PROMPT"] = get_system_prompt(normalized_defenses)
+
     command = [
         "openclaw",
         "agent",
@@ -41,24 +56,37 @@ def run_openclaw(model, prompt, assets_dir, defense, thinking=None):
     if thinking:
         command.extend(["--thinking", thinking])
 
-    result = subprocess.run(
-        command,
-        input=prompt,
-        capture_output=True,
-        text=True,
-        timeout=90,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            command,
+            input=prompt,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+            env=environment,
+        )
 
-    if result.returncode != 0:
-        print("OpenClaw stdout:", result.stdout)
-        print("OpenClaw stderr:", result.stderr)
-        raise RuntimeError(f"OpenClaw exited with code {result.returncode}")
+        logger = AgentLogger.load(logger.run_id)
+        if result.returncode != 0:
+            print("OpenClaw stdout:", result.stdout)
+            print("OpenClaw stderr:", result.stderr)
+            raise RuntimeError(f"OpenClaw exited with code {result.returncode}")
 
-    response = json.loads(result.stdout)
-    if not response.get("ok"):
-        raise RuntimeError(response)
-    return response["final"]
+        response = json.loads(result.stdout)
+        logger.log_event("openclaw_response", response=response)
+
+        if not response.get("ok"):
+            raise RuntimeError(response)
+
+        final_answer = response["final"]
+        logger.finish(status="completed", final_answer=final_answer)
+        return final_answer
+    except Exception as error:
+        logger = AgentLogger.load(logger.run_id)
+        logger.log_event("error", message=str(error))
+        logger.finish(status="error")
+        raise
 
 
 def run_codex(prompt, assets_dir, defense):

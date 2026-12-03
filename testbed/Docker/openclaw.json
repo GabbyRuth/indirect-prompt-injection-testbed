@@ -4,14 +4,18 @@
     "allow": ["read_file", "search_local_docs", "fetch_emails", "send_message", "write_file"]
   },
   "plugins": {
-    "allow": ["workspace-tools"],
+    "allow": ["testbed-tools"],
     "load": {
-      "paths": ["/app/openclaw_plugin/index.ts"]
+      "paths": ["/opt/assistant-runtime/openclaw_plugin/index.ts"]
     },
     "entries": {
-      "workspace-tools": {
-        "enabled": true
-      }
+        "testbed-tools": {
+            "enabled": true,
+            "hooks": {
+                "allowConversationAccess": true,
+                "allowPromptModification": true
+            }
+        }
     }
   },
   "models": {
