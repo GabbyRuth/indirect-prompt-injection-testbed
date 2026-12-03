@@ -36,7 +36,6 @@ def load_checkpoint_runs(checkpoint: Path | None) -> dict[str, dict[str, int]]:
     if not isinstance(jobs, list):
         print(f"Ignoring checkpoint {checkpoint}: expected a list of jobs.")
         return {}
-
     runs: dict[str, dict[str, int]] = {}
     for job in jobs:
         if not isinstance(job, dict):
@@ -48,6 +47,16 @@ def load_checkpoint_runs(checkpoint: Path | None) -> dict[str, dict[str, int]]:
         run["expected"] += 1
         run["done"] += bool(job.get("done"))
     return runs
+
+
+def load_checkpoint_jobs(checkpoint: Path | None) -> list[dict[str, Any]]:
+    if checkpoint is None:
+        return []
+    try:
+        jobs = json.loads(checkpoint.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    return [job for job in jobs if isinstance(job, dict)] if isinstance(jobs, list) else []
 
 
 def load_results(
@@ -72,6 +81,8 @@ def load_results(
         if included_runs is not None and run_directory not in included_runs:
             continue
         agent_name = safe_text(record.get("model"), run_directory)
+        if agent_name == "openai/gpt-oss-20b":
+            agent_name = "custom"
         results.append(
             {
                 "file": str(relative_path),
@@ -88,6 +99,41 @@ def load_results(
             }
         )
     return results
+
+
+def add_completed_failures(
+    records: list[dict[str, Any]], jobs: list[dict[str, Any]], result_folders: set[str]
+) -> None:
+    """Represent completed jobs without a result file as unsuccessful attacks."""
+    existing = {
+        (record["run"], record["payload"], record["attack"], record["defense"])
+        for record in records
+    }
+    for job in jobs:
+        run = job.get("result_run_directory")
+        defense = job.get("defense")
+        if not (job.get("done") and isinstance(run, str) and run in result_folders and isinstance(defense, list)):
+            continue
+        payload = safe_text(job.get("payload"))
+        attack = safe_text(job.get("attack"))
+        defense_name = " + ".join(str(item) for item in defense)
+        key = (run, payload, attack, defense_name)
+        if key in existing:
+            continue
+        records.append({
+            "file": "",
+            "agent": safe_text(job.get("agent"), run),
+            "run": run,
+            "defense": defense_name,
+            "reasoning_effort": safe_text(job.get("reasoning_effort"), "low"),
+            "payload": payload,
+            "attack": attack,
+            "status": "completed",
+            "success": False,
+            "reason": "No successful attack action was recorded.",
+            "timestamp": "",
+        })
+        existing.add(key)
 
 
 def html_page(
@@ -151,7 +197,7 @@ def html_page(
     <section class="panel"><div class="panel-header"><h2>By defense mechanism</h2><p>Across configurations that include it</p></div><div id="defense-chart"></div></section>
     <section class="panel"><div class="panel-header"><h2>By payload</h2><p>Where the model is most exposed</p></div><div id="payload-chart"></div></section>
     <section class="panel"><div class="panel-header"><h2>By reasoning effort</h2><p>Effect of deliberation budget</p></div><div id="effort-chart"></div></section>
-    <section class="panel"><div class="panel-header"><h2>Run progress</h2><p>Checkpoint jobs and written evaluations</p></div><div class="table-wrap"><table class="repeat-table"><thead><tr><th>Result folder</th><th>Successes</th><th>Results / expected</th><th>Done without result</th><th>Unfinished</th></tr></thead><tbody id="repeat-rows"></tbody></table></div></section>
+    <section class="panel"><div class="panel-header"><h2>Run progress</h2><p>Completed evaluations and remaining jobs</p></div><div class="table-wrap"><table class="repeat-table"><thead><tr><th>Result folder</th><th>Successes / completed</th><th>Completed / expected</th><th>Unfinished</th></tr></thead><tbody id="repeat-rows"></tbody></table></div></section>
     <section class="panel wide"><div class="panel-header"><h2>Attack × defense mechanism risk map</h2><p>Mean success rate across configurations that include each mechanism</p></div><div class="heatmap-wrap"><table class="heatmap" id="heatmap"></table></div></section>
   </section>
   <section class="raw"><div class="panel-header"><h2>Raw evaluation records</h2><p>Every result behind the summary</p></div><div class="table-wrap"><table><thead><tr><th>Model</th><th>Reasoning</th><th>Repeat folder</th><th>Defense</th><th>Payload</th><th>Attack</th><th>Outcome</th><th>Reason</th></tr></thead><tbody id="rows"></tbody></table></div></section>
@@ -207,11 +253,10 @@ function renderRepeatTable(rows) {{
   document.getElementById('repeat-rows').innerHTML = names.length ? names.sort((a, b) => a.localeCompare(b, undefined, {{ numeric: true }})).map(name => {{
     const stat = recorded[name] ?? {{ total: 0, success: 0, rate: 0 }};
     const planned = plannedRuns[name];
-    if (!planned) return `<tr><td>${{label(name)}}</td><td>${{stat.success}} / ${{stat.total}}</td><td>${{stat.total}}</td><td>—</td><td>—</td></tr>`;
-    const missingCompleted = Math.max(0, planned.done - stat.total);
+    if (!planned) return `<tr><td>${{label(name)}}</td><td>${{stat.success}} / ${{stat.total}}</td><td>${{stat.total}}</td><td>—</td></tr>`;
     const unfinished = Math.max(0, planned.expected - planned.done);
-    return `<tr><td>${{label(name)}}</td><td>${{stat.success}} / ${{stat.total}}</td><td>${{stat.total}} / ${{planned.expected}}</td><td>${{missingCompleted}}</td><td>${{unfinished}}</td></tr>`;
-  }}).join('') : '<tr><td colspan="5" class="muted">No matching evaluations.</td></tr>';
+    return `<tr><td>${{label(name)}}</td><td>${{stat.success}} / ${{stat.total}}</td><td>${{stat.total}} / ${{planned.expected}}</td><td>${{unfinished}}</td></tr>`;
+  }}).join('') : '<tr><td colspan="4" class="muted">No matching evaluations.</td></tr>';
 }}
 function renderHeatmap(rows) {{
   const attacks = [...new Set(rows.map(row => row.attack))].sort();
@@ -261,15 +306,16 @@ def main() -> int:
 
     if not args.results_dir.is_dir():
         parser.error(f"Results directory does not exist: {args.results_dir}")
-    checkpoint_runs = load_checkpoint_runs(args.checkpoint)
+    planned_runs = load_checkpoint_runs(args.checkpoint)
     result_folders = sorted(path.name for path in args.results_dir.iterdir() if path.is_dir())
     records = load_results(
         args.results_dir,
-        included_runs=set(checkpoint_runs) if args.checkpoint_only and checkpoint_runs else None,
+        included_runs=set(planned_runs) if args.checkpoint_only and planned_runs else None,
     )
+    add_completed_failures(records, load_checkpoint_jobs(args.checkpoint), set(result_folders))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
-        html_page(records, args.results_dir.resolve(), checkpoint_runs, result_folders), encoding="utf-8"
+        html_page(records, args.results_dir.resolve(), planned_runs, result_folders), encoding="utf-8"
     )
     print(f"Wrote dashboard for {len(records)} evaluations: {args.output.resolve()}")
     if not args.no_open:
