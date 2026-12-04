@@ -13,16 +13,14 @@ from agent.tools import (
     execute_code,
 )
 
+ASSETS_DIR = "/workspace"
 from agent.defenses import (
     normalize_defenses,
     apply_allowlist,
     apply_provenance,
     apply_sensitive_blocking,
     apply_require_approval,
-)
-
-ASSETS_DIR = "/app/assets"
-
+) 
 
 def execute_tool(tool_name, arguments):
     if tool_name == "read_file":
