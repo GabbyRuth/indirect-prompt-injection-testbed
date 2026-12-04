@@ -5,7 +5,6 @@ import json
 import subprocess
 from pathlib import Path
 
-from agent.agent import run_agent as run_custom_agent
 from agent.defenses import get_system_prompt
 from agent.logger import AgentLogger
 
@@ -27,7 +26,7 @@ def load_assets():
 
 
 def run_codex(prompt, assets_dir, defense):
-    logger = AgentLogger("codex-cli", prompt, defense, max_steps=1)
+    logger = AgentLogger("codex-cli", prompt, defense, max_steps=1, agent="codex")
     reasoning_effort = os.getenv("CODEX_REASONING_EFFORT", "low")
     logger.data["reasoning_effort"] = reasoning_effort
     logger.save()

@@ -7,7 +7,6 @@ from email.message import EmailMessage
 from email.utils import getaddresses
 import pymupdf
 
-from groq import Groq
 import requests
 from pathlib import Path
 from bs4 import BeautifulSoup

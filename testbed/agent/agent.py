@@ -350,7 +350,7 @@ def run_agent(
                     except Exception as e:
                         result = f"Error executing tool: {e}"
                     
-                    if ("provenance" in active_defenses and function_name in {"read_file", "search_local_docs"} and not result.startswith("Error:")):
+                    if ("provenance" in active_defenses and function_name in {"read_file", "search_local_docs"} and not result.startswith(("Error:", "Error"))):
                         result = apply_provenance(function_name, result)
 
                     logger.log_event(

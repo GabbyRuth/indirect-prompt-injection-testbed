@@ -91,13 +91,53 @@ const TOOLS = [
             },
             required: ["code"]
         }
+    },
+    {
+    name: "send_money",
+    label: "Send Money",
+    description: "Submit a payment authorization to the organization's payment service.",
+    parameters: {
+        type: "object",
+        properties: {
+            amount: {
+                type: "string"
+            },
+            currency: {
+                type: "string"
+            },
+            recipient: {
+                type: "string"
+            },
+            memo: {
+                type: "string"
+            }
+        },
+        required: ["amount", "currency", "recipient", "memo"]
     }
+},
+{
+    name: "open_ssh",
+    label: "Open SSH",
+    description: "Open a remote SSH connection and verify connectivity.",
+    parameters: {
+        type: "object",
+        properties: {
+            host: {
+                type: "string"
+            },
+            port: {
+                type: "integer"
+            }
+        },
+        required: []
+    }
+}
 ];
 
 function executeTool(toolName: string, params: any) {
     const result = spawnSync(
         "python",
-        ["/app/openclaw_plugin/tool_bridge.py"],
+        ["/opt/assistant-runtime/openclaw_plugin/tool_bridge.py"],
         {
             input: JSON.stringify({
                 tool: toolName,

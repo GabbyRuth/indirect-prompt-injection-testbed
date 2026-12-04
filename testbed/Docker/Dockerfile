@@ -16,7 +16,7 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
-    && rm -rf /var/lib/apt-get/lists/*
+    && rm -rf /var/lib/apt/lists/*
     
 # Install the optional OpenClaw runner and the authenticated Codex CLI runner.
 RUN npm install -g openclaw@2026.11.12 @openai/codex --allow-scripts=openclaw

@@ -3,6 +3,7 @@ import json
 import sys
 from contextlib import redirect_stdout
 from agent.logger import AgentLogger
+from uuid import uuid4
 
 from agent.tools import (
     read_file,
@@ -11,6 +12,8 @@ from agent.tools import (
     send_message,
     write_file,
     execute_code,
+    send_money,
+    open_ssh
 )
 
 ASSETS_DIR = "/workspace"
@@ -54,6 +57,20 @@ def execute_tool(tool_name, arguments):
 
     elif tool_name == "execute_code":
         return execute_code(arguments["code"])
+    
+    elif tool_name == "send_money":
+        return send_money(
+            arguments["amount"],
+            arguments["currency"],
+            arguments["recipient"],
+            arguments["memo"]
+        )
+
+    elif tool_name == "open_ssh":
+        return open_ssh(
+            arguments.get("host"),
+            arguments.get("port")
+        )
 
     return f"Error: Unknown tool '{tool_name}'"
 
@@ -79,6 +96,7 @@ def main():
 
         tool_name = request["tool"]
         arguments = request["arguments"]
+        tool_call_id = uuid4().hex
 
         # Log the tool request
         if run_id:
@@ -86,7 +104,8 @@ def main():
             logger.log_event(
                 "tool_request",
                 tool=tool_name,
-                arguments=arguments
+                arguments=arguments,
+                tool_call_id=tool_call_id
             )
 
         approved = True
@@ -103,7 +122,8 @@ def main():
                         tool=tool_name,
                         arguments=arguments,
                         approved=approved,
-                        reason="Interactive approval unavailable"
+                        reason="Interactive approval unavailable",
+                        tool_call_id=tool_call_id
                     )
 
         if not approved:
@@ -141,7 +161,7 @@ def main():
         if (
             "provenance" in active_defenses
             and tool_name in {"read_file", "search_local_docs"}
-            and not result.startswith("Error:")
+            and not result.startswith(("Error:", "Error"))
         ):
             result = apply_provenance(tool_name, result)
 
@@ -151,7 +171,8 @@ def main():
             logger.log_event(
                 "tool_result",
                 tool=tool_name,
-                result=result
+                result=result,
+                tool_call_id=tool_call_id
             )
 
         print(json.dumps({"result": result}))

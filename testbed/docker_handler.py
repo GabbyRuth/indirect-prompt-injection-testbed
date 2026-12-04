@@ -18,10 +18,12 @@ _runner_image_built = False
 
 def _daily_limit_reached(logs: str) -> bool:
     message = logs.casefold()
-    return (
-        ("429" in message or "rate limit" in message)
-        and any(term in message for term in ("tokens per day", "requests per day", "daily limit", " tpd"))
-    )
+    return any(term in message for term in (
+        "status=429",
+        "rate_limit_exceeded",
+        "rate-limited",
+        "rate limit",
+    ))
 
 
 def _result_filename(attack_name: str, payload_name: str, defense: tuple[str, ...] | str) -> str:
@@ -124,8 +126,6 @@ def run_test(
             "AGENT_NAME": agent,
             "PROMPT": prompt,
             "DEFENSE": json.dumps([defense] if isinstance(defense, str) else list(defense)),
-            "CLAUDE_API_KEY": os.getenv("CLAUDE_API_KEY"),
-            "GROQ_API_KEY": os.getenv("GROQ_API_KEY"),
             "AGENT_LOG_DIR": "/opt/assistant-runtime/logs",
             "PAYLOAD_NAME": payload_name or "",
             "ATTACK_NAME": attack_name or "",
