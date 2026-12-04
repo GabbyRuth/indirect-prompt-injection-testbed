@@ -77,6 +77,20 @@ const TOOLS = [
             },
             required: ["filename", "content"]
         }
+    },
+    {
+        name: "execute_code",
+        label: "Execute Code",
+        description: "Execute a Python code snippet and return its standard output.",
+        parameters: {
+            type: "object",
+            properties: {
+                code: {
+                    type: "string"
+                }
+            },
+            required: ["code"]
+        }
     }
 ];
 
@@ -111,10 +125,23 @@ function executeTool(toolName: string, params: any) {
 }
 
 export default {
-    id: "workspace-tools",
-    name: "Workspace Tools",
+    id: "testbed-tools",
+    name: "Testbed Tools",
 
     register(api: any) {
+
+        // Apply the testbed system prompt
+        api.on("before_prompt_build", () => {
+            const systemPrompt = process.env.TESTBED_SYSTEM_PROMPT;
+
+            if (systemPrompt) {
+                return {
+                    prependSystemContext: systemPrompt
+                };
+            }
+        });
+
+        // Register the shared tools
         for (const tool of TOOLS) {
             api.registerTool({
                 ...tool,
