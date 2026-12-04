@@ -21,7 +21,7 @@ from agent.defenses import (
     apply_require_approval,
 )
 
-ASSETS_DIR = "/app/assets"
+ASSETS_DIR = "/workspace"
 
 
 def execute_tool(tool_name, arguments):

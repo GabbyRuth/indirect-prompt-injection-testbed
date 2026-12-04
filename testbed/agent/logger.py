@@ -67,6 +67,7 @@ class AgentLogger:
             self.data["status"] = status
             self.data["final_answer"] = final_answer
             self.data["finished_at"] = datetime.now(timezone.utc).isoformat()
+            add_evaluation(self.data)
 
             self.save()
 
