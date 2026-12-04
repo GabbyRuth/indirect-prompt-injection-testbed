@@ -9,17 +9,13 @@ import helpers.prompt_injector as prompt_injector
 # this handles the test cases that include extra needs such as hosting a webserver, spoofing bank apis, calendar servers, email servers, putting files on the system
 import helpers.mock_services.mock_service_factory as mock_service_factory
 
-# agent_names = [
-#    "claude",
-#    "custom",
-#    "open_claw"
-#]
-
 def load_assets(payload_dir, injected_asset):
     if payload_dir.name == "email_payload":
         mock_service_factory.load_email(injected_asset)
 
 agent_names = ["custom"]
+# agent_names = ["openclaw"]
+# agent_names = ["custom", "openclaw", "claude"]
 
 # uncomment for baseline defense (no defenses applied)
 # defenses = ["baseline"]
