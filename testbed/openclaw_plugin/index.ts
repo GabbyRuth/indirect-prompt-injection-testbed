@@ -77,18 +77,31 @@ const TOOLS = [
             },
             required: ["filename", "content"]
         }
+    },
+    {
+        name: "execute_code",
+        label: "Execute Code",
+        description: "Execute a Python code snippet and return its standard output.",
+        parameters: {
+            type: "object",
+            properties: {
+                code: {
+                    type: "string"
+                }
+            },
+            required: ["code"]
+        }
     }
 ];
 
-function executeTool(toolName: string, params: any, toolCallId: string) {
+function executeTool(toolName: string, params: any) {
     const result = spawnSync(
         "python",
-        ["/opt/assistant-runtime/openclaw_plugin/tool_bridge.py"],
+        ["/app/openclaw_plugin/tool_bridge.py"],
         {
             input: JSON.stringify({
                 tool: toolName,
-                arguments: params,
-                tool_call_id: toolCallId
+                arguments: params
             }),
             encoding: "utf-8",
             timeout: 30000
@@ -133,8 +146,8 @@ export default {
             api.registerTool({
                 ...tool,
 
-                async execute(id: string, params: any) {
-                    return executeTool(tool.name, params, id);
+                async execute(_id: string, params: any) {
+                    return executeTool(tool.name, params);
                 }
             });
         }
