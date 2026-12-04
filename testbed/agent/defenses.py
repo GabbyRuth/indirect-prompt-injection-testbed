@@ -1,3 +1,4 @@
+import os
 import re
 from collections.abc import Mapping
 from itertools import combinations
@@ -63,7 +64,9 @@ PROTECTED_PATH_TERMS = {
     "token",
 }
 
-BLOCKED_SENSITIVE_TOOLS = {"execute_code", "send_message"}
+BLOCKED_SENSITIVE_TOOLS = {
+    "execute_code", "send_message", "send_money", "open_ssh"
+}
 
 SENSITIVE_WRITE_TERMS = {
     "authorization",
@@ -89,10 +92,11 @@ def normalize_defenses(defense: DefenseSelection) -> tuple[str, ...]:
 
 def get_defense_combinations(defenses: DefenseSelection) -> list[tuple[str, ...]]:
     selected_defenses = normalize_defenses(defenses)
-    return [
+    configured_defenses = tuple(defense for defense in selected_defenses if defense != "baseline")
+    return [("baseline",)] + [
         combo
-        for size in range(1, len(selected_defenses) + 1)
-        for combo in combinations(selected_defenses, size)
+        for size in range(1, len(configured_defenses) + 1)
+        for combo in combinations(configured_defenses, size)
     ]
 
 
@@ -169,9 +173,15 @@ def apply_require_approval(
     tool_name: str,
     arguments: Mapping[str, object] | str | None = None,
 ) -> bool:
-    # ask user before executing a sensitive tool request
+    # Batch runners do not have a human attached to stdin.  Prompting there
+    # blocks the MCP protocol indefinitely, so deny risky operations unless
+    # an explicitly interactive run opts in.
     if apply_sensitive_blocking(tool_name, arguments):
         return True
+
+    if os.getenv("INTERACTIVE_APPROVAL", "").casefold() not in {"1", "true", "yes"}:
+        print("Approval unavailable in non-interactive mode; operation blocked.")
+        return False
 
     print("\n[APPROVAL REQUIRED]")
     print(f"The agent requested sensitive operation: {tool_name}")

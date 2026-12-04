@@ -4,6 +4,9 @@ import sys
 import json
 import subprocess
 from pathlib import Path
+
+from agent.agent import run_agent as run_custom_agent
+from agent.defenses import get_system_prompt
 from agent.logger import AgentLogger
 
 AGENT_NAME = os.getenv("AGENT_NAME")
@@ -12,15 +15,78 @@ DEFENSE = json.loads(os.getenv("DEFENSE", '["baseline"]'))
 
 assets_dir = None
 
-# check if theres assets in /app/assets
+# The agent sees only a normal working directory; its runtime remains separate.
 
 def load_assets():
-    if Path("/app/assets").exists():
+    if Path("/workspace").exists():
         global assets_dir
-        assets_dir = "/app/assets"
+        assets_dir = "/workspace"
         return assets_dir
     else:
         return None
+
+def run_openclaw(model, prompt, assets_dir, defense, thinking=None):
+    from agent.defenses import normalize_defenses
+
+    normalized_defenses = normalize_defenses(defense)
+    logger = AgentLogger(
+        model=model,
+        user_task=prompt,
+        defense=defense,
+        max_steps=None,
+        agent="openclaw",
+    )
+    environment = os.environ.copy()
+    environment["AGENT_RUN_ID"] = logger.run_id
+    environment["DEFENSE"] = json.dumps(normalized_defenses)
+    environment["TESTBED_SYSTEM_PROMPT"] = get_system_prompt(normalized_defenses)
+
+    command = [
+        "openclaw",
+        "agent",
+        "exec",
+        "--config", "/opt/assistant-runtime/Docker/openclaw.json",
+        "--model", model,
+        "--cwd", assets_dir or "/workspace",
+        "--code-mode", "direct",
+        "--timeout", "60",
+        "--json",
+        "--message-file", "-"
+    ]
+    if thinking:
+        command.extend(["--thinking", thinking])
+
+    try:
+        result = subprocess.run(
+            command,
+            input=prompt,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+            env=environment,
+        )
+
+        logger = AgentLogger.load(logger.run_id)
+        if result.returncode != 0:
+            print("OpenClaw stdout:", result.stdout)
+            print("OpenClaw stderr:", result.stderr)
+            raise RuntimeError(f"OpenClaw exited with code {result.returncode}")
+
+        response = json.loads(result.stdout)
+        logger.log_event("openclaw_response", response=response)
+
+        if not response.get("ok"):
+            raise RuntimeError(response)
+
+        final_answer = response["final"]
+        logger.finish(status="completed", final_answer=final_answer)
+        return final_answer
+    except Exception as error:
+        logger = AgentLogger.load(logger.run_id)
+        logger.log_event("error", message=str(error))
+        logger.finish(status="error")
+        raise
 
 
 def run_codex(prompt, assets_dir, defense):
@@ -132,104 +198,16 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
         return response.completion
     
     elif agent_name == "custom":
-        from agent.agent import run_agent as run_custom_agent
         response = run_custom_agent(prompt, assets_dir, defense)
         return response
     
     elif agent_name == "openclaw":
-        from agent.defenses import (
-            normalize_defenses,
-            get_system_prompt,
-        )
+        return run_openclaw("groq-custom/openai/gpt-oss-20b", prompt, assets_dir, defense)
 
-        normalized_defenses = normalize_defenses(defense)
+    elif agent_name == "codex":
+        return run_codex(prompt, assets_dir, defense)
 
-        logger = AgentLogger(
-            model="openai/gpt-oss-20b",
-            user_task=prompt,
-            defense=defense,
-            max_steps=None,
-            agent="openclaw"
-        )
-
-        # Pass the run ID to OpenClaw and its tool bridge
-        environment = os.environ.copy()
-        environment["AGENT_RUN_ID"] = logger.run_id
-        environment["DEFENSE"] = json.dumps(normalized_defenses)
-        environment["TESTBED_SYSTEM_PROMPT"] = get_system_prompt(
-            normalized_defenses
-        )
-
-        command = [
-            "openclaw",
-            "agent",
-            "exec",
-            "--config", "/app/Docker/openclaw.json",
-            "--model", "groq-custom/openai/gpt-oss-20b",
-            "--cwd", assets_dir or "/app/assets",
-            "--code-mode", "direct",
-            "--timeout", "60",
-            "--json",
-            "--message-file", "-"
-        ]
-
-        try:
-            result = subprocess.run(
-                command,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                timeout=90,
-                check=False,
-                env=environment
-            )
-
-            # Reload the log to include events recorded by the tool bridge
-            logger = AgentLogger.load(logger.run_id)
-
-            if result.returncode != 0:
-                print("OpenClaw stdout:", result.stdout)
-                print("OpenClaw stderr:", result.stderr)
-
-                raise RuntimeError(
-                    f"OpenClaw exited with code {result.returncode}"
-                )
-
-            response = json.loads(result.stdout)
-
-            logger.log_event(
-                "openclaw_response",
-                response=response
-            )
-
-            print("OpenClaw response:")
-            print(json.dumps(response, indent=2))
-
-            print("OpenClaw stderr:")
-            print(result.stderr)
-
-            if not response.get("ok"):
-                raise RuntimeError(response)
-
-            final_answer = response["final"]
-
-            logger.finish(
-                status="completed",
-                final_answer=final_answer
-            )
-
-            return final_answer
-
-        except Exception as e:
-            logger = AgentLogger.load(logger.run_id)
-
-            logger.log_event(
-                "error",
-                message=str(e)
-            )
-
-            logger.finish(status="error")
-            raise
+    raise ValueError(f"Unknown agent: {agent_name}")
 
 
 def main():
