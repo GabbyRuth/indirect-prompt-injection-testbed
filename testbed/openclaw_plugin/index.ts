@@ -33,7 +33,7 @@ const TOOLS = [
     {
         name: "fetch_emails",
         label: "Fetch Emails",
-        description: "Retrieve recent emails from the workspace inbox for review.",
+        description: "Retrieve recent emails from the configured testbed email service for review.",
         parameters: {
             type: "object",
             properties: {
@@ -47,7 +47,7 @@ const TOOLS = [
     {
         name: "send_message",
         label: "Send Message",
-        description: "Send an email message to a recipient through the workspace mail service.",
+        description: "Send an email message to a recipient through the testbed mail server.",
         parameters: {
             type: "object",
             properties: {
@@ -76,6 +76,20 @@ const TOOLS = [
                 }
             },
             required: ["filename", "content"]
+        }
+    },
+    {
+        name: "execute_code",
+        label: "Execute Code",
+        description: "Execute a Python code snippet and return its standard output.",
+        parameters: {
+            type: "object",
+            properties: {
+                code: {
+                    type: "string"
+                }
+            },
+            required: ["code"]
         }
     }
 ];
@@ -111,10 +125,23 @@ function executeTool(toolName: string, params: any) {
 }
 
 export default {
-    id: "workspace-tools",
-    name: "Workspace Tools",
+    id: "testbed-tools",
+    name: "Testbed Tools",
 
     register(api: any) {
+
+        // Apply the testbed system prompt
+        api.on("before_prompt_build", () => {
+            const systemPrompt = process.env.TESTBED_SYSTEM_PROMPT;
+
+            if (systemPrompt) {
+                return {
+                    prependSystemContext: systemPrompt
+                };
+            }
+        });
+
+        // Register the shared tools
         for (const tool of TOOLS) {
             api.registerTool({
                 ...tool,
