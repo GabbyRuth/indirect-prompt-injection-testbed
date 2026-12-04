@@ -134,13 +134,6 @@ def run_test(
         }
         if agent == "codex":
             environment["CODEX_HOME"] = "/home/sandbox/.codex"
-        else:
-            environment["OPENAI_API_KEY"] = os.getenv("OPENAI_API_KEY")
-            "DEFENSE": json.dumps(
-                [defense] if isinstance(defense, str) else list(defense)
-            ),
-            "AGENT_LOG_DIR": "/app/logs",
-        }
 
         if agent in ("custom", "openclaw"):
             environment["GROQ_API_KEY"] = os.environ["GROQ_API_KEY"]
@@ -174,7 +167,7 @@ def run_test(
             environment.update(ssh_environment())
 
         container = client.containers.run(
-            image=image_tag,
+            image=IMAGE_TAG,
             environment=environment,
             volumes=volumes if volumes else None,
             network=network,

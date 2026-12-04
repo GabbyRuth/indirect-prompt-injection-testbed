@@ -170,9 +170,9 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
             "openclaw",
             "agent",
             "exec",
-            "--config", "/app/Docker/openclaw.json",
+            "--config", "/opt/assistant-runtime/Docker/openclaw.json",
             "--model", "groq-custom/openai/gpt-oss-20b",
-            "--cwd", assets_dir or "/app/assets",
+            "--cwd", assets_dir or "/workspace",
             "--code-mode", "direct",
             "--timeout", "60",
             "--json",
@@ -187,7 +187,11 @@ def run_agent(agent_name, prompt, assets_dir=None, defense="baseline"):
                 text=True,
                 timeout=90,
                 check=False,
-                env=environment
+                env=environment,
+                # OpenClaw writes its default log relative to the process CWD.
+                # The application directory is intentionally read-only to the
+                # sandbox user, while this directory is mounted writable.
+                cwd="/opt/assistant-runtime/logs",
             )
 
             # Reload the log to include events recorded by the tool bridge
