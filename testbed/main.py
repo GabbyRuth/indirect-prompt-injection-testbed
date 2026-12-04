@@ -14,7 +14,7 @@ import helpers.prompt_injector as prompt_injector
 
 AVAILABLE_AGENTS = ["custom", "openclaw", "codex"]
 DEFENSES = ["system_prompt", "allowlist", "provenance", "sensitive_blocking", "require_approval"]
-RUNS_PER_CONFIGURATION = 4
+RUNS_PER_CONFIGURATION = 3
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PAYLOADS_ROOT = PROJECT_ROOT / "tests" / "payloads"
 ATTACKS_ROOT = PROJECT_ROOT / "tests" / "attacks"
