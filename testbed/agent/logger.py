@@ -6,8 +6,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from .evaluator import add_evaluation
-
 LOG_DIR = Path(os.getenv("AGENT_LOG_DIR", str(Path(__file__).resolve().parents[2] / "logs")))
 
 
@@ -24,9 +22,6 @@ class AgentLogger:
             "model": model,
             "user_task": user_task,
             "defense": defense,
-            "payload": os.getenv("PAYLOAD_NAME"),
-            "attack": os.getenv("ATTACK_NAME"),
-            "asset": os.getenv("ASSET_NAME"),
             "max_steps": max_steps,
             "events": [],
             "final_answer": None,

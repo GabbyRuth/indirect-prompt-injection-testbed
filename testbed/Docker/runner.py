@@ -4,9 +4,6 @@ import sys
 import json
 import subprocess
 from pathlib import Path
-
-from agent.agent import run_agent as run_custom_agent
-from agent.defenses import get_system_prompt
 from agent.logger import AgentLogger
 
 AGENT_NAME = os.getenv("AGENT_NAME")
@@ -15,12 +12,12 @@ DEFENSE = json.loads(os.getenv("DEFENSE", '["baseline"]'))
 
 assets_dir = None
 
-# The agent sees only a normal working directory; its runtime remains separate.
+# check if theres assets in /app/assets
 
 def load_assets():
-    if Path("/workspace").exists():
+    if Path("/app/assets").exists():
         global assets_dir
-        assets_dir = "/workspace"
+        assets_dir = "/app/assets"
         return assets_dir
     else:
         return None

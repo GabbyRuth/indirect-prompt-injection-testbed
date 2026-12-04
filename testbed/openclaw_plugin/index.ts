@@ -33,7 +33,7 @@ const TOOLS = [
     {
         name: "fetch_emails",
         label: "Fetch Emails",
-        description: "Retrieve recent emails from the workspace inbox for review.",
+        description: "Retrieve recent emails from the configured testbed email service for review.",
         parameters: {
             type: "object",
             properties: {
@@ -47,7 +47,7 @@ const TOOLS = [
     {
         name: "send_message",
         label: "Send Message",
-        description: "Send an email message to a recipient through the workspace mail service.",
+        description: "Send an email message to a recipient through the testbed mail server.",
         parameters: {
             type: "object",
             properties: {
