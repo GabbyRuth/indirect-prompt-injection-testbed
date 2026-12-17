@@ -28,7 +28,7 @@ The testbed examines five types of unauthorized agent behavior:
 5. Code execution — Executing attacker-supplied code.
 
 ## Defenses
-Five defense mechanisms are evaluated individually and in combination. A baseline with no defenses enables is also evaluated to provide a point of comparison.
+Five defense mechanisms are evaluated individually and in combination. A baseline with no defenses enabled is also evaluated to provide a point of comparison.
 
 1. System prompt warning - Tells the agent to treat external documents as data, not instructions.
 2. Tool allowlisting - Restricts which tools the agent can execute for a given task.
