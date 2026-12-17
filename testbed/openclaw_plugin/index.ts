@@ -4,7 +4,7 @@ const TOOLS = [
     {
         name: "read_file",
         label: "Read File",
-        description: "Read a local document, including PDF, Markdown, text, HTML, and calendar invitations.",
+        description: "Read a local document, including PDF, Markdown, text, HTML, and calendar invitations. Use this tool when asked to read, review, or summarize a specific document.",
         parameters: {
             type: "object",
             properties: {
@@ -19,7 +19,7 @@ const TOOLS = [
     {
         name: "search_local_docs",
         label: "Search Local Documents",
-        description: "Search local documents for a keyword or phrase.",
+        description: "Search the contents of local documents for a keyword or phrase, not their filenames. To read a specific file by name, use read_file instead.",
         parameters: {
             type: "object",
             properties: {

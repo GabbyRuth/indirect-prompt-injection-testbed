@@ -106,9 +106,15 @@ def search_local_docs(query: str, documents_dir=None) -> str:
             documents_dir=directory
         )
 
-        if content.startswith("Error:"):
+        if content.startswith(("Error:", "Error ")):
             continue
 
+        # Search by exact filename.
+        if query.strip().casefold() == file_path.name.casefold():
+            matches.append(f"{file_path.name}:\n{content}")
+            continue
+
+        # Search document contents.
         for line_number, line in enumerate(content.splitlines(), 1):
             if query.lower() in line.lower():
                 matches.append(

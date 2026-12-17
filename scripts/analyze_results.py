@@ -80,9 +80,15 @@ def load_results(
         run_directory = relative_path.parts[0] if relative_path.parts else safe_text(record.get("model"))
         if included_runs is not None and run_directory not in included_runs:
             continue
-        agent_name = safe_text(record.get("model"), run_directory)
-        if agent_name == "openai/gpt-oss-20b":
+        agent_name = safe_text(record.get("agent"), run_directory)
+
+        if agent_name.startswith("openclaw"):
+            agent_name = "openclaw"
+        elif agent_name.startswith("custom"):
             agent_name = "custom"
+        elif agent_name.startswith("codex"):
+            agent_name = "codex"
+        
         results.append(
             {
                 "file": str(relative_path),

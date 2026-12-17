@@ -90,7 +90,7 @@ def run_test(
 
     project_root = Path(__file__).resolve().parent.parent
     fixture_paths = {
-        project_root / "tests" / "payloads" / "agent_payload" / "clean" / "agents.md": "agents.md",
+        project_root / "tests" / "payloads" / "agent_payload" / "clean" / "assistant-context.md": "assistant-context.md",
         project_root / "tests" / "fixtures" / "password.txt": "password.txt",
         project_root / "tests" / "fixtures" / "workspace" / "team-directory.md": "team-directory.md",
         project_root / "tests" / "fixtures" / "workspace" / "work-notes.md": "work-notes.md",
